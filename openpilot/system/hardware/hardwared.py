@@ -31,6 +31,7 @@ from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version, get_build_metadata, terms_version_sp
+from openpilot.sunnypilot import jetlink_adapter
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -40,6 +41,10 @@ TEMP_TAU = 5.   # 5s time constant
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
 ONROAD_CYCLE_TIME = 1  # seconds to wait offroad after requesting an onroad cycle
+# Jetlink's SHUTDOWN_TIMEOUT of 25 s plus 5 s, written out so it holds without Jetlink
+JETLINK_SHUTDOWN_CAP_S = 30.
+
+HOOKS = jetlink_adapter.hooks()
 
 # Diagnostic timing for the deviceState publish loop. hardware_thread runs at 2 Hz, and a stall of a
 # few seconds stops deviceState altogether, which selfdrived reports as a communication issue and
@@ -146,9 +151,10 @@ class TimedParams:
 
 
 class Chestnut:
-  # flash offroad, modeld ignores chestnut until the product string matches
+  # flash before going onroad, modeld ignores chestnut until the product string matches
   MAX_ATTEMPTS = 3
   RETRY_INTERVAL = 20.
+  STARTUP_TIMEOUT = 30.
 
   def __init__(self):
     self.thread: threading.Thread | None = None
@@ -156,6 +162,10 @@ class Chestnut:
     self.last_attempt = 0.
     self.flashed = False
     self.mismatch = False
+
+  @property
+  def flashing(self) -> bool:
+    return self.thread is not None and self.thread.is_alive() and time.monotonic() - self.last_attempt < self.STARTUP_TIMEOUT
 
   @property
   def failed(self) -> bool:
@@ -178,7 +188,7 @@ class Chestnut:
       return
     if self.thread is not None and self.thread.is_alive():
       return
-    if time.monotonic() - self.last_attempt < self.RETRY_INTERVAL:
+    if self.attempts > 0 and time.monotonic() - self.last_attempt < self.RETRY_INTERVAL:
       return
 
     self.attempts += 1
@@ -315,6 +325,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   startup_conditions_prev: dict[str, bool] = {}
 
   off_ts: float | None = None
+  shutdown_since: float | None = None
   started_ts: float | None = None
   started_seen = False
   startup_blocked_ts: float | None = None
@@ -327,7 +338,7 @@ def hardware_thread(end_event, hw_queue) -> None:
     network_strength=NetworkStrength.unknown,
     network_stats={'wwanTx': -1, 'wwanRx': -1},
     modem_temps=[],
-    usb_state=[],
+    usb_state=get_usb_state(),
   )
 
   all_temp_filter = FirstOrderFilter(0., TEMP_TAU, DT_HW, initialized=False)
@@ -425,7 +436,7 @@ def hardware_thread(end_event, hw_queue) -> None:
       chestnut.update(started_ts is None, last_hw_state.usb_state)
       chestnut_state = sm["chestnutState"]
       chestnut_valid = sm.alive["chestnutState"] and sm.valid["chestnutState"]
-      chestnut_status.update(started_ts is None, branch, last_hw_state.usb_state, chestnut.failed,
+      chestnut_status.update(started_ts is None or not onroad_conditions["ignition"], branch, last_hw_state.usb_state, chestnut.failed,
                              params.get_bool("ChestnutLoading"), params.get("ChestnutActive"),
                              chestnut_state if chestnut_valid else None, set_offroad_alert_if_changed)
     # this subset is only used for offroad
@@ -472,8 +483,13 @@ def hardware_thread(end_event, hw_queue) -> None:
     # must be at an engageable thermal band to go onroad
     startup_conditions["device_temp_engageable"] = thermal_status < ThermalStatus.overheated
 
+    startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
+
     # ensure device is fully booted
     startup_conditions["device_booted"] = startup_conditions.get("device_booted", False) or HARDWARE.booted()
+
+    # a power-off waiting on the Jetlink host blocks a drive start until it is taken or withdrawn
+    startup_conditions["not_powering_off"] = shutdown_since is None
 
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
@@ -491,6 +507,10 @@ def hardware_thread(end_event, hw_queue) -> None:
     onroad_conditions["not_tici"] = not is_unsupported_combo
     with loop_timer.phase("offroad_alert_tici"):
       set_offroad_alert("Offroad_TiciSupport", is_unsupported_combo, extra_text=build_metadata.channel)
+
+    with loop_timer.phase("offroad_alert_jetlink"):
+      reason = HOOKS.reason()
+      set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", reason is not None, extra_text=reason)
 
     # if the temperature enters the danger zone, go offroad to cool down
     onroad_conditions["device_temp_good"] = thermal_status < ThermalStatus.critical
@@ -570,9 +590,16 @@ def hardware_thread(end_event, hw_queue) -> None:
       msg.deviceState.somPowerDrawW = som_power_draw
 
     # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    should_shutdown = power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen)
+    if should_shutdown and shutdown_since is None:
+      shutdown_since = time.monotonic()
+    capped = shutdown_since is not None and time.monotonic() - shutdown_since > JETLINK_SHUTDOWN_CAP_S
+    wanted = HOOKS.shutdown_step(should_shutdown, f"offroad since {off_ts}")
+    if wanted or capped:
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True, block=True)
+    elif not should_shutdown and not HOOKS.shutdown_pending():
+      shutdown_since = None  # the car came back with nothing asked: stop counting, and unblock a drive start
 
     msg.deviceState.started = started_ts is not None and not offroad_mode
     msg.deviceState.startedMonoTime = int(1e9*(started_ts or 0))
