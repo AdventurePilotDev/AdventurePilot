@@ -10,7 +10,8 @@ name: Build Prebuilt (ARM)
 # Public pipeline (2026-11-28): push upcoming/<target> -> this builds upcoming/<target>-pre -> the
 # 3X bench (bench-only runner) runs all three harness lanes and posts bench/* statuses on the
 # source commit -> PR upcoming/<target> -> <target>, merged after the checks and a manual drive.
-# *-src pushes still publish <tier> (stg-src -> stg, ...). Ported from rawsignal/openpilot ci-arm,
+# *-src pushes publish <tier> (dev-src -> dev, dev-a-src -> dev-a, stg-src -> stg, ...); since 2026-11-29
+# dev and dev-a are prebuilts like the other tiers. Ported from rawsignal/openpilot ci-arm,
 # where it builds main -> main-pre; the old self-hosted 3X (tici) runner is retired.
 #
 # The build runs inside a container imported from the AGNOS system image pinned by the BUILT
@@ -1166,7 +1167,7 @@ jobs:
         run: |
           set -e
           case "$SRC" in
-            upcoming/*|dev|dev-a|main) DEV_BRANCH="${SRC}-pre" ;;
+            upcoming/*|main) DEV_BRANCH="${SRC}-pre" ;;
             *-src)   DEV_BRANCH="${SRC%-src}" ;;
             *)       DEV_BRANCH="${SRC}-prebuilt" ;;
           esac
