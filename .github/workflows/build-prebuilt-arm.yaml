@@ -279,7 +279,9 @@ jobs:
           git config --global --add safe.directory /workspace
           echo "=== disk at container start ==="; df -h /data /workspace 2>/dev/null || df -h
           # --extra tools: SConstruct imports bzip2/ncurses unconditionally (see 3X workflow comment)
-          uv sync --frozen --extra tools --python /usr/local/venv/bin/python
+          # sdists with C extensions (spidev, via pandacan) build with the image's clang: AGNOS python's sysconfig
+          # names aarch64-linux-gnu-gcc, which the image does not ship. Scoped to uv sync; scons sets its own compiler.
+          CC=clang CXX=clang++ LDSHARED="clang -shared" uv sync --frozen --extra tools --python /usr/local/venv/bin/python
           export VIRTUAL_ENV="${UV_PROJECT_ENVIRONMENT}"
           export PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
