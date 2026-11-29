@@ -4,7 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import pyray as rl
+import raylib_nb as rl
 
 from opendbc.car.rivian.values import RivianFlags
 from openpilot.common.params import Params
@@ -43,10 +43,6 @@ class HudRendererSP(HudRenderer):
     super()._render(rect)
     self.blind_spot_indicators.render(rect)
     self.lane_centering_indicator.render(rect)
-
-  def _has_blind_spot_detected(self) -> bool:
-
-    return self.blind_spot_indicators.detected
 
   def _torque_toggle_ctx(self) -> bool:
     # C4 wheel is display-only for Experimental (no shared ExpButton), so unlike the big-UI path

@@ -1,16 +1,29 @@
 #!/usr/bin/env python3
 import os
+import threading
 import time
 
 from openpilot.cereal import messaging
 from openpilot.common.hardware import COMMA_HARDWARE
-from openpilot.common.realtime import Priority, config_realtime_process, set_core_affinity
+from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
 from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 BIG_UI = gui_app.big_ui()
+
+
+def set_core_affinity(cores: set[int]):
+  # every thread follows the renderer: they take the GIL it needs, and on its core they only run while it waits for vsync.
+  # on another core, that core's realtime processes can preempt one holding the GIL, stalling the renderer for a frame
+  os.sched_setaffinity(0, cores)
+  for thread in threading.enumerate():
+    try:
+      if thread.native_id is not None:  # None until it's started
+        os.sched_setaffinity(thread.native_id, cores)
+    except ProcessLookupError:  # it's already gone
+      pass
 
 
 def main():
@@ -34,7 +47,7 @@ def main():
       # reaffine after power save offlines our core
       if COMMA_HARDWARE and os.sched_getaffinity(0) != cores:
         try:
-          set_core_affinity(list(cores))
+          set_core_affinity(cores)
         except OSError:
           pass
 
