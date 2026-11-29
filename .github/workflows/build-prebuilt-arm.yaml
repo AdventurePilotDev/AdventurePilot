@@ -65,6 +65,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       source_sha: ${{ steps.meta.outputs.sha }}
+      build_version: ${{ steps.buildver.outputs.version }}
     steps:
       - name: Runner state (disk + emergency-free candidates)
         run: |
@@ -290,6 +291,9 @@ jobs:
           export PYTHONPATH="${BUILD_DIR}"
           # Copy only release-manifest files (this is why .gitattributes never enters the tree).
           ./tools/release/release_files.py | tr '\n' '\0' | rsync -rRl --from0 --files-from=- . "${BUILD_DIR}/"
+          # stamp the build version before scons, so the UI, swaglog and initData all show the same number
+          echo "#define SUNNYPILOT_VERSION \"${AP_BUILD_VERSION}\"" > "${BUILD_DIR}/openpilot/sunnypilot/common/version.h"
+          echo "=== build version: ${AP_BUILD_VERSION}"
 
           # --- model pkls: scons builds all 6 on tinygrad's mock QCOM device ---
           # The container has no /dev/kgsl-3d0. Since the 2026-11 tinygrad (sunnypilot sync 5966b94504) the QCOM
@@ -448,6 +452,20 @@ jobs:
           APBUILD
           chmod +x "${RUNNER_TEMP}/ap_build.sh"
 
+      - name: Compute build version
+        id: buildver
+        run: |
+          # sunnypilot's scheme: every tested/dev build carries its build number (date + CI run), the stable
+          # tiers keep the release number in version.h. Shown on the device (Settings > Software), in swaglog
+          # and in the route's initData.
+          case "${SOURCE_BRANCH}" in
+            rel-src|rel-a-src) V=$(sed -n 's/^#define SUNNYPILOT_VERSION "\(.*\)"$/\1/p' openpilot/sunnypilot/common/version.h) ;;
+            *) V="$(date -u '+%Y.%m.%d')-${{ github.run_number }}" ;;
+          esac
+          [ -n "$V" ] || { echo "::error::could not determine the build version"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build version: $V"
+
       - name: Build in AGNOS container
         run: |
           df -h /
@@ -457,6 +475,7 @@ jobs:
             -e UV_PROJECT_ENVIRONMENT=/root/venv \
             -e CACHEDB="${CACHEDB}" \
             -e XDG_CACHE_HOME="${XDG_CACHE_HOME}" \
+            -e AP_BUILD_VERSION="${{ steps.buildver.outputs.version }}" \
             -v "${GITHUB_WORKSPACE}:/workspace" \
             -v "${RUNNER_TEMP}/opbuild:/data/openpilot" \
             -v "${RUNNER_TEMP}/cache:/data/cache" \
@@ -510,7 +529,7 @@ jobs:
             *-src)   DEV_BRANCH="${SRC%-src}" ;;
             *)       DEV_BRANCH="${SRC}-prebuilt" ;;
           esac
-          VERSION="$(date '+%Y.%m.%d')-${{ github.run_number }}"
+          VERSION="${{ needs.build.outputs.build_version }}"
           GIT_ORIGIN="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
           echo "[-] publishing ${SRC} -> ${DEV_BRANCH} on ${REPO}"
           cd ${{ env.OUTPUT_DIR }}
