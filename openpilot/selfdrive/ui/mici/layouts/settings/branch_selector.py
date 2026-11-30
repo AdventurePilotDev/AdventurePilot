@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog
+from openpilot.selfdrive.ui.sunnypilot.branches import is_prebuilt_branch
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr
@@ -50,8 +51,8 @@ class BranchSelectorMici(NavScroller):
 
     # De-duped, order-preserving list of top-level branches that actually exist on the remote.
     top_level = [b for b in dict.fromkeys([current_git_branch, *TOP_LEVEL_BRANCHES]) if b and b in branches]
-    prebuilt = sorted(b for b in branches if b.endswith("-prebuilt") and b not in top_level)
-    other = sorted(b for b in branches if not b.endswith("-prebuilt") and b not in top_level)
+    prebuilt = sorted(b for b in branches if is_prebuilt_branch(b, branches) and b not in top_level)
+    other = sorted(b for b in branches if not is_prebuilt_branch(b, branches) and b not in top_level)
 
     items: list[BigButton] = []
     for b in top_level:
