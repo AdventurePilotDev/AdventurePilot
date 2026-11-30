@@ -442,7 +442,7 @@ def main(demo=False):
     if sm.frame % 60 == 0:
       model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
-      camera_offset_helper.set_offset(params.get("CameraOffset", return_default=True))
+      camera_offset_helper.load_offset(params)
       blendful_enabled = params.get_bool("Blendful")
     # the car's speed-scheduled crawl smoothing (CP.lateralSmoothSeconds), as stock modeld and controlsd use;
     # the model's own `lat` override still applies when it is larger. Only post-FOF models smooth (generation >= 10).
