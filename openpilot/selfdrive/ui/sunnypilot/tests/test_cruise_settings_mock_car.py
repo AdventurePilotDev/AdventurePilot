@@ -18,6 +18,13 @@ from openpilot.selfdrive.ui.sunnypilot.tests.test_alpha_long_mock_car import Fak
 KEPT = ("RivianResumeEnabled", "SPFollowingTimeOffset", "SPStopDistance", "SPStopDistancePersonality")
 
 
+class _Layout(cruise.CruiseLayout):
+  def __getattr__(self, name):  # every widget the screen touches becomes a mock, so a new toggle cannot break the test
+    widget = MagicMock()
+    setattr(self, name, widget)
+    return widget
+
+
 def _update(monkeypatch, brand, has_long):
   params = FakeParams(**dict.fromkeys(KEPT, True))
   fake_ui_state = SimpleNamespace(
@@ -30,12 +37,7 @@ def _update(monkeypatch, brand, has_long):
   )
   monkeypatch.setattr(cruise, "ui_state", fake_ui_state)
   monkeypatch.setattr(cruise.Widget, "_update_state", lambda self: None)
-  layout = cruise.CruiseLayout.__new__(cruise.CruiseLayout)
-  layout.__dict__.update({name: MagicMock() for name in (
-    "icbm_toggle", "custom_acc_toggle", "dec_toggle", "scc_v_toggle", "scc_m_toggle", "curve_speed_toggle",
-    "following_time_offset", "stop_distance_option", "stop_distance_personality", "rivian_resume_toggle",
-    "custom_acc_short_increment", "custom_acc_long_increment")})
-  layout._update_state()
+  _Layout.__new__(_Layout)._update_state()
   return params
 
 
