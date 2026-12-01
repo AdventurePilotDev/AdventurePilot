@@ -130,7 +130,7 @@ class LaneCenteringIndicator:
     self._visible = False
     if not (ui_state.lane_centering_display and ui_state.lane_centering_enabled):
       return
-    if sm.recv_frame["carControlSP"] < ui_state.started_frame:
+    if not ui_state.received_since_started("carControlSP"):
       return
     if not sm['carControl'].latActive:
       return
