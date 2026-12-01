@@ -47,7 +47,7 @@ class SteeringModeButton(Widget):
   def steering_active() -> bool:
     # MADS is actively steering, judged from a carControl of this drive
     sm = ui_state.sm
-    return sm.recv_frame["carControl"] >= ui_state.started_frame and sm["carControl"].latActive
+    return ui_state.received_since_started("carControl") and sm["carControl"].latActive
 
   def toggle_allowed(self) -> bool:
     # master switch off means torque-only, so the tap does nothing. Read on tap only, not every frame.

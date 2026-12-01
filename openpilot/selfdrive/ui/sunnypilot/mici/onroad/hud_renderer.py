@@ -54,7 +54,7 @@ class HudRendererSP(HudRenderer):
     if not self._params.get_bool("RivianEnableAngleSteering"):
       return False
     sm = ui_state.sm
-    return sm.recv_frame["carControl"] >= ui_state.started_frame and sm["carControl"].latActive
+    return ui_state.received_since_started("carControl") and sm["carControl"].latActive
 
   def _handle_mouse_press(self, mouse_pos: MousePos) -> None:
     # arm a wheel tap only if the press lands on the wheel and the toggle is currently allowed
