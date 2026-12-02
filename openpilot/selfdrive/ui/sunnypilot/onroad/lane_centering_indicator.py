@@ -34,7 +34,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import time
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -328,10 +328,11 @@ class LaneCenteringIndicator:
     tip = rl.Vector2(cx + r if pointing_right else cx - r, cy)
     upper = rl.Vector2(back_x, cy - r * 0.85)
     lower = rl.Vector2(back_x, cy + r * 0.85)
+    # the nanobind raylib has no draw_triangle; a three-point fan draws the same triangle
     if pointing_right:
-      rl.draw_triangle(tip, upper, lower, color)
+      rl.draw_triangle_fan([tip, upper, lower], 3, color)
     else:
-      rl.draw_triangle(tip, lower, upper, color)
+      rl.draw_triangle_fan([tip, lower, upper], 3, color)
 
   def _draw_text(self, font: rl.Font, text: str, pos: rl.Vector2, size: float, spacing: float, color: rl.Color) -> None:
     """draw_text_ex with a dark copy behind it. With nothing drawn behind the widget every string
