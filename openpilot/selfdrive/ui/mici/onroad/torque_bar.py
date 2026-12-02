@@ -163,9 +163,6 @@ class TorqueBar(Widget):
     self._hidden = hidden
 
   def _update_state(self):
-    if self._demo:
-      return
-
     car_control = ui_state.sm['carControl']
     actuators_output = ui_state.sm['carOutput'].actuatorsOutput
     applied_torque = actuators_output.torque
