@@ -77,12 +77,12 @@ class DrivingLayoutMici(NavScroller):
     ui_state.update_params()
     self._initial_cruise_speed.refresh()
 
-    # CP gating: personality, curve speed control and acceleration boost only apply with OP longitudinal control.
+    # CP gating: personality and curve speed control only apply with OP longitudinal control.
     # Hide-only -- do NOT delete the param (that clobbers a value set via sunnylink); the
     # refresh loop below mirrors the param back into the widget when it's shown again.
     if ui_state.CP is not None:
       long_avail = ui_state.has_longitudinal_control
-      for w in (self._personality_toggle, self._curve_speed_toggle, self._accel_boost_toggle):
+      for w in (self._personality_toggle, self._curve_speed_toggle):
         w.set_visible(long_avail)
 
     # Refresh toggles from params to mirror external changes
