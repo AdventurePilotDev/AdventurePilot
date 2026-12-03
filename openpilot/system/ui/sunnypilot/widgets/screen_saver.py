@@ -4,9 +4,9 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-# pyray exposes Texture and Image as cffi constructor functions, not classes, so a runtime
-# evaluated annotation like "-> rl.Texture | None" raises TypeError while the module is being
-# imported. Deferring annotations keeps them readable without evaluating them.
+# The old pyray binding exposed Texture and Image as cffi constructor functions, not classes, so a
+# runtime evaluated annotation like "-> rl.Texture | None" raised TypeError at import. raylib_nb
+# uses real classes, but deferring annotations stays harmless and guards against a repeat.
 from __future__ import annotations
 
 import os
@@ -128,14 +128,9 @@ class ScreenSaverSP(Widget):
 
     try:
       # The array has to outlive load_texture_from_image, which reads through the pointer. It does,
-      # because the upload happens before this scope ends. Same shape as pairing_dialog.py.
-      pixels = np.asarray(image, dtype=np.uint8)
-      rl_image = rl.Image()
-      rl_image.data = rl.ffi.cast("void *", pixels.ctypes.data)
-      rl_image.width = image.width
-      rl_image.height = image.height
-      rl_image.mipmaps = 1
-      rl_image.format = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+      # because the upload happens before this scope ends. Same shape as common/qrcode.py.
+      pixels = np.ascontiguousarray(np.asarray(image, dtype=np.uint8))
+      rl_image = rl.Image(pixels, image.width, image.height, 1, rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
       texture = rl.load_texture_from_image(rl_image)
     except Exception:
       cloudlog.exception("screen saver: failed to upload logo texture")

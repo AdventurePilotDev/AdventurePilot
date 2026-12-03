@@ -5,7 +5,7 @@ capnp messages; only Params is replaced, by a dict with the same get_bool/put_bo
 """
 import pytest
 
-pytest.importorskip("pyray")
+pytest.importorskip("raylib_nb")
 
 from opendbc.car.rivian.values import RivianFlags
 from opendbc.car.structs import car
