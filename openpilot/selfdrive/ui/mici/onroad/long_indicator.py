@@ -18,6 +18,7 @@ class LongIndicator(Widget):
     self._status = StatusFade(0.1)
     self._txt_speed_dial = self._texture('speed_dial', 56, 48)
     self._should_draw = self._has_lead = False
+    self._bar_tint: rl.Color | None = None  # optional RGB tint for the distance bars
 
   @staticmethod
   def _texture(name: str, width: int, height: int) -> rl.Texture:
@@ -28,6 +29,9 @@ class LongIndicator(Widget):
 
   def set_has_lead(self, has_lead: bool):
     self._has_lead = has_lead
+
+  def set_bar_tint(self, tint: rl.Color | None):
+    self._bar_tint = tint
 
   def _render(self, rect: rl.Rectangle) -> None:
     long = ui_state.has_longitudinal_control
@@ -42,9 +46,10 @@ class LongIndicator(Widget):
     lit_alpha = 0.9 + (0.63 - 0.9) * disengaged
     for i, ((txt, y), f) in enumerate(zip(self._icons, self._lit_filters, strict=True)):
       lit = f.update(self._has_lead if i == 0 else i <= personality + 1)
-      self._draw_centered(txt, rect, y, (0.35 + (lit_alpha - 0.35) * lit) * icons_alpha)
+      self._draw_centered(txt, rect, y, (0.35 + (lit_alpha - 0.35) * lit) * icons_alpha, self._bar_tint if i > 0 else None)
 
   @staticmethod
-  def _draw_centered(texture: rl.Texture, rect: rl.Rectangle, y: float, alpha: float) -> None:
+  def _draw_centered(texture: rl.Texture, rect: rl.Rectangle, y: float, alpha: float, tint: rl.Color | None = None) -> None:
     pos = rl.Vector2(rect.x + (rect.width - texture.width) / 2, rect.y + y - texture.height / 2)
-    rl.draw_texture_ex(texture, pos, 0.0, 1.0, rl.Color(255, 255, 255, round(255 * alpha)))
+    r, g, b = (tint.r, tint.g, tint.b) if tint is not None else (255, 255, 255)
+    rl.draw_texture_ex(texture, pos, 0.0, 1.0, rl.Color(r, g, b, round(255 * alpha)))
