@@ -207,6 +207,10 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
   accelerationControlBoostRequestedDEPRECATED @8 :Float32;
+  # "Use Legacy (Chill) Speed Control" on: the planner is leaving the model's request out (what it is doing, which can lag
+  # the setting by up to half a second). Only set where openpilot controls the speed. Named for off so logs and
+  # branches without the field read as the model on.
+  modelSpeedOff @9 :Bool;
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
