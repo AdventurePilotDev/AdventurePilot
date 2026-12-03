@@ -75,6 +75,7 @@ class HudRenderer(Widget):
     self._status = StatusFade(0.1)
     self._wheel_critical_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._wheel_angle_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
+    self.set_speed_tint: rl.Color | None = None  # optional RGB tint for the set speed number
 
     self._set_speed_alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
     self._set_speed_alpha = 0.0
@@ -86,6 +87,11 @@ class HudRenderer(Widget):
 
   def set_torque_bar_hidden(self, hidden: bool):
     self._torque_bar.set_hidden(hidden)
+
+  def hud_tap_consumed(self) -> bool:
+    # Generic hook: did a tap on a HUD element (the MAX box) get consumed this frame, so the road view
+    # should not also navigate home? Base has no tap handling; the sunnypilot mici hud overrides this.
+    return False
 
   def set_can_draw_top_icons(self, can_draw_top_icons: bool):
     """Set whether to draw the top part of the HUD."""
@@ -198,7 +204,9 @@ class HudRenderer(Widget):
     rl.draw_circle_gradient(rl.Vector2(x + circle_radius, y + circle_radius), circle_radius,
                             rl.Color(0, 0, 0, int(255 / 2 * alpha)), rl.BLANK)
 
-    set_speed_color = rl.Color(255, 255, 255, int(255 * 0.9 * alpha))
+    # rl.WHITE is a plain tuple, not a Color, so the default is spelled out
+    r, g, b = (self.set_speed_tint.r, self.set_speed_tint.g, self.set_speed_tint.b) if self.set_speed_tint is not None else (255, 255, 255)
+    set_speed_color = rl.Color(r, g, b, int(255 * 0.9 * alpha))
     max_color = rl.Color(255, 255, 255, int(255 * 0.9 * alpha))
 
     set_speed = self.set_speed
