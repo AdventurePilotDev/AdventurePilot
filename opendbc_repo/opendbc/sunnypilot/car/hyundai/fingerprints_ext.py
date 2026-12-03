@@ -170,6 +170,14 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00MQ4_ RDR -----      1.00 1.01 99110-R5500         ',
     ],
   },
+  CAR.KIA_K5_2025: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00DL3 MFC  AT USA LHD 1.00 1.04 99210-L2500 240117',
+    ],
+    (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00DL3_ RDR -----      1.00 1.01 99110-L2500         ',
+    ],
+  },
   CAR.KIA_CARNIVAL_4TH_GEN: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00KA4HMFC  AT USA LHD 1.00 1.00 99210-R0700 250324',
