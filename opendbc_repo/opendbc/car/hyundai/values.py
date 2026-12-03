@@ -718,6 +718,10 @@ class CAR(Platforms):
     ],
     KIA_SORENTO_4TH_GEN.specs,
   )
+  KIA_K5_2025 = HyundaiCanFDPlatformConfig(
+    [HyundaiCarDocs("Kia K5 (without HDA II) 2025-26", car_parts=CarParts.common([CarHarness.hyundai_m]))],
+    KIA_K5_2021.specs,
+  )
 
 
 class Buttons:
