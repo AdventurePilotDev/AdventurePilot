@@ -75,11 +75,15 @@ def _cleanup_unsupported_params(CP: structs.CarParams, CP_SP: structs.CarParamsS
     params.remove("EnforceTorqueControl")
     params.remove("LateralJerkTorqueController")
 
-  if not CP_SP.intelligentCruiseButtonManagementAvailable or CP.openpilotLongitudinalControl:
+  # An unrecognized (mock) car has neither ICBM nor openpilot longitudinal. One failed fingerprint at startup
+  # must not delete the driver's cruise settings: keep them, so the real car still has them on the next drive.
+  car_recognized = CP.brand != "mock"
+
+  if car_recognized and (not CP_SP.intelligentCruiseButtonManagementAvailable or CP.openpilotLongitudinalControl):
     cloudlog.warning("ICBM not available or openpilot Longitudinal Control enabled, cleaning up params")
     params.remove("IntelligentCruiseButtonManagement")
 
-  if not CP.openpilotLongitudinalControl and CP_SP.pcmCruiseSpeed:
+  if car_recognized and not CP.openpilotLongitudinalControl and CP_SP.pcmCruiseSpeed:
     cloudlog.warning("openpilot Longitudinal Control and ICBM not available, cleaning up params")
     params.remove("CustomAccIncrementsEnabled")
     params.remove("SmartCruiseControlVision")
