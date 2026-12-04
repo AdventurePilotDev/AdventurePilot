@@ -894,6 +894,22 @@
               ]
             },
             {
+              "key": "LegacySpeedControl",
+              "widget": "toggle",
+              "title": "Use Legacy (Chill) Speed Control",
+              "description": "Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; turn on Curve Speed Control for curves. Can only be changed here while parked. While driving above 20 mph/30 km/h, tap the MAX box on the screen to switch it (on a comma 4, tap once to show the box, then again); the set speed (and on a comma 4 the distance bars) shows light blue while it is on.",
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                },
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "SPStopDistance",
               "widget": "option",
               "title": "Minimum Stop Distance",
