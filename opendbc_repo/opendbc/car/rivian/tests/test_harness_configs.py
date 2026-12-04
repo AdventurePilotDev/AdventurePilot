@@ -718,10 +718,11 @@ class TestStockAccCancelUnderOpenpilotLong(unittest.TestCase):
     for i in range(cancel_frames + extra_frames):
       cc = structs.CarControl()
       cc.cruiseControl.cancel = i < cancel_frames
+      cs.vdm_adas_status[0]["VDM_AdasStatus_Counter"] = i % 15  # like the VDM; upstream CANParser drops repeated counters
       _, can_sends = controller.update(cc.as_reader(), structs.CarControlSP(), cs, i * 10_000_000)
       for addr, dat, bus in [(m[0], m[1], m[2]) for m in can_sends]:
         if addr == 0x162 and bus == 2:
-          parser.update([(0, [(addr, dat, bus)])])
+          parser.update([((len(seen) + 1) * 10_000_000, [(addr, dat, bus)])])  # upstream CANParser needs increasing times
           seen.append((int(parser.vl["VDM_AdasSts"]["VDM_UserAdasRequest"]), int(parser.vl["VDM_AdasSts"]["VDM_AdasInterfaceStatus"])))
     return seen
 
@@ -748,7 +749,7 @@ class TestTorqueLockoutVisibility(unittest.TestCase):
   def _cs_and_parsers(self, xnor_box=True):
     # the SP extension reads openpilot params and MADS helpers; it is not under test and the openpilot package is
     # unavailable in the Mac test venv, so neutralise it
-    for name in ("__init__", "update"):
+    for name in ("__init__", "update_ext"):
       patcher = mock.patch.object(CarStateExt, name, lambda *a, **k: None)
       patcher.start()
       self.addCleanup(patcher.stop)
@@ -1018,7 +1019,7 @@ class TestToiDropoutRelease(unittest.TestCase):
   def test_carstate_reports_the_warning_and_exposes_toi_active(self):
     for xnor_box in (True, False):
       with self.subTest(xnor_box=xnor_box):
-        for name in ("__init__", "update"):
+        for name in ("__init__", "update_ext"):
           patcher = mock.patch.object(CarStateExt, name, lambda *a, **k: None)
           patcher.start()
           self.addCleanup(patcher.stop)
