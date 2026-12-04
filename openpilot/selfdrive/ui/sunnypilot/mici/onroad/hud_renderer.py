@@ -87,10 +87,10 @@ class HudRendererSP(HudRenderer):
   def _handle_mouse_press(self, mouse_pos: MousePos) -> None:
     # arm a wheel tap only if the press lands on the wheel and the toggle is currently allowed
     self._angle_tap_armed = (self._wheel_hit_rect is not None and
-                             rl.check_collision_point_rec(mouse_pos, self._wheel_hit_rect) and
+                             rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._wheel_hit_rect) and
                              self._torque_toggle_ctx())
     # the wheel wins where the two targets touch
-    self._max_tap_armed = (not self._angle_tap_armed and rl.check_collision_point_rec(mouse_pos, self._max_tap_rect()) and
+    self._max_tap_armed = (not self._angle_tap_armed and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._max_tap_rect()) and
                            self._max_tap_ctx())
     # judged at the press, so the switch needs the box to have been on screen when the driver touched it
     self._max_was_showing = self._max_tap_armed and self._max_showing()
@@ -98,10 +98,10 @@ class HudRendererSP(HudRenderer):
   def _handle_mouse_release(self, mouse_pos: MousePos) -> None:
     # a genuine tap = press + release both on the same target; act and consume the tap so the road view does not
     # also navigate to the home screen (checked via angle_tap_consumed() and hud_tap_consumed()).
-    if self._angle_tap_armed and self._wheel_hit_rect is not None and rl.check_collision_point_rec(mouse_pos, self._wheel_hit_rect):
+    if self._angle_tap_armed and self._wheel_hit_rect is not None and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._wheel_hit_rect):
       self._params.put_bool("RivianForceTorqueSteerReq", not self._params.get_bool("RivianForceTorqueSteerReq"))
       self._angle_tap_consumed = True
-    elif self._max_tap_armed and rl.check_collision_point_rec(mouse_pos, self._max_tap_rect()):
+    elif self._max_tap_armed and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._max_tap_rect()):
       # first tap shows the box; a tap while it is showing switches the model (if fast enough etc).
       # Either way the box shows for its usual 2.5 s, in the new colour after a switch.
       if self._max_was_showing:

@@ -20,9 +20,10 @@ from openpilot.selfdrive.ui.sunnypilot.mici.onroad import hud_renderer as hud_mo
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.hud_renderer import HudRendererSP
 from openpilot.selfdrive.ui.sunnypilot.onroad.model_speed_button import MODEL_OFF_COLOR, ModelSpeedButton
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.ui.lib.application import MousePos
 
-ON_BOX = rl.Vector2(60, 60)
-OFF_BOX = rl.Vector2(300, 120)
+ON_BOX = MousePos(60, 60)  # what Widget passes to _handle_mouse_press/_release (raylib_nb rejects it unconverted)
+OFF_BOX = MousePos(300, 120)
 
 
 class DictParams:
@@ -206,7 +207,7 @@ def test_wheel_wins_where_the_targets_touch(clock, drive, monkeypatch):
   hud._params = DictParams(RivianForceTorqueSteerReq=False)
   hud._wheel_hit_rect = rl.Rectangle(0, 140, 100, 100)
   monkeypatch.setattr(HudRendererSP, "_torque_toggle_ctx", lambda self: True)
-  _tap(hud, press=rl.Vector2(50, 145))
+  _tap(hud, press=MousePos(50, 145))
   assert _model_on(hud)
   assert hud._params.values["RivianForceTorqueSteerReq"] is True
   assert hud.angle_tap_consumed()
