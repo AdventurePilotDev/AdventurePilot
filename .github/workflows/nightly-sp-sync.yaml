@@ -1,6 +1,6 @@
-name: Nightly SP Sync
+name: Weekly SP Sync
 
-# Nightly: merge sunnypilot/master into the dev source, re-vendoring the opendbc submodule whenever SP
+# Weekly: merge sunnypilot/master into the dev source, re-vendoring the opendbc submodule whenever SP
 # bumps it, then carry that into the angle trunk.
 # Since 2026-11-29, dev-src / dev-a-src are PR-only (branch ruleset) and dev / dev-a are CI prebuilts, so
 # the sync goes through the same gate as any other change (AGENTS.md golden rule 9):
@@ -12,11 +12,14 @@ name: Nightly SP Sync
 # it restarts from the -src tip. If it has diverged (unmerged work that no longer contains the -src tip),
 # the step stops for a human rather than overwrite it.
 # A GITHUB_TOKEN push does not trigger other workflows, hence the explicit workflow dispatch.
+# upcoming/* are living branches: syncs and features accumulate there until the owner drives them and merges.
+# While an open upcoming/* PR carries the 'testing' label (a drive test is in progress), the sync does nothing,
+# so the build under test never changes underneath it.
 # Schedule fires only from the DEFAULT branch (dev-src). Also dispatchable manually.
 
 on:
   schedule:
-    - cron: '17 9 * * *'   # 09:17 UTC nightly
+    - cron: '17 9 * * 1'   # 09:17 UTC Mondays
   workflow_dispatch:
 
 permissions:
@@ -53,13 +56,18 @@ jobs:
             fi
             git checkout -q -B "$up" "origin/$src"; UP_LEASE=""; return 0
           }
+          testing_paused() { # true while an open upcoming/dev or upcoming/dev-a PR carries the 'testing' label
+            local n
+            n=$(gh pr list --state open --label testing --json headRefName --jq '[.[] | select(.headRefName == "upcoming/dev" or .headRefName == "upcoming/dev-a")] | length')
+            [ "${n:-0}" -gt 0 ]
+          }
           publish_upcoming() { # <upcoming-branch> <pr-base> <title>
             local up=$1 base=$2 title=$3
             if [ -n "$UP_LEASE" ]; then git push --no-verify --force-with-lease="$up:$UP_LEASE" origin "HEAD:$up"
             else git push --no-verify origin "HEAD:$up"; fi
             gh workflow run build-prebuilt-arm.yaml --ref "$up" -f source_branch="$up"
             if [ -z "$(gh pr list --head "$up" --base "$base" --state open --json number --jq '.[].number')" ]; then
-              gh pr create --head "$up" --base "$base" --title "$title" --body "Opened by the nightly sunnypilot sync. Merge with a merge commit after \`build\` and the three \`bench/*\` checks pass and the change has been driven (AGENTS.md golden rule 9)."
+              gh pr create --head "$up" --base "$base" --title "$title" --body "Opened by the weekly sunnypilot sync. Add the \`testing\` label while drive-testing; the sync then leaves upcoming/* alone. Merge with a merge commit after \`build\` and the three \`bench/*\` checks pass and the change has been driven (AGENTS.md golden rule 9)."
             fi
           }
           HELPER_EOF
@@ -78,6 +86,10 @@ jobs:
           git fetch -q sunnypilot master
           git fetch -q opendbc master
           . /tmp/upcoming.sh
+          if testing_paused; then
+            echo "An upcoming/* PR is labelled 'testing' (drive test in progress): skipping this sync."
+            exit 0
+          fi
           start_upcoming upcoming/dev dev-src
 
           if git merge-base --is-ancestor sunnypilot/master HEAD; then
@@ -121,7 +133,7 @@ jobs:
 
           if [ "$conflict" = "0" ]; then
             git commit --no-edit -m "nightly: sync sunnypilot/master ($NEW_SP)"
-            publish_upcoming upcoming/dev dev-src "Nightly: sunnypilot sync to $NEW_SP"
+            publish_upcoming upcoming/dev dev-src "Weekly: sunnypilot sync to $NEW_SP"
             echo "upcoming/dev advanced to SP $NEW_SP; Build Prebuilt dispatched"
             exit 0
           fi
@@ -156,6 +168,10 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git merge --abort 2>/dev/null || true
           . /tmp/upcoming.sh
+          if testing_paused; then
+            echo "An upcoming/* PR is labelled 'testing': leaving upcoming/dev-a alone."
+            exit 0
+          fi
           git fetch -q origin dev-src
           if git ls-remote --exit-code --heads origin upcoming/dev >/dev/null 2>&1; then
             git fetch -q origin upcoming/dev; DEV=$(git rev-parse origin/upcoming/dev)
@@ -170,7 +186,7 @@ jobs:
           fi
 
           if git merge --no-edit "$DEV"; then
-            publish_upcoming upcoming/dev-a dev-a-src "Nightly: carry upcoming/dev $(git rev-parse --short "$DEV") into dev-a"
+            publish_upcoming upcoming/dev-a dev-a-src "Weekly: carry upcoming/dev $(git rev-parse --short "$DEV") into dev-a"
             echo "upcoming/dev-a advanced to $(git rev-parse --short "$DEV"); Build Prebuilt dispatched"
             exit 0
           fi
