@@ -186,12 +186,16 @@ class CruiseLayout(Widget):
     if ui_state.CP is not None and ui_state.CP_SP is not None:
       has_icbm = ui_state.has_icbm
       has_long = ui_state.has_longitudinal_control
+      # An unrecognized (mock) car never has openpilot longitudinal or ICBM. Keep the driver's cruise
+      # settings through one, so the real car still has them on the next drive.
+      car_recognized = ui_state.CP.brand != "mock"
 
       if ui_state.CP_SP.intelligentCruiseButtonManagementAvailable and not has_long:
         self.icbm_toggle.action_item.set_enabled(ui_state.is_offroad())
         self.icbm_toggle.set_description(tr(ICBM_DESC))
       else:
-        ui_state.params.remove("IntelligentCruiseButtonManagement")
+        if car_recognized:
+          ui_state.params.remove("IntelligentCruiseButtonManagement")
         self.icbm_toggle.action_item.set_enabled(False)
 
         long_desc = ICMB_UNAVAILABLE
@@ -219,10 +223,11 @@ class CruiseLayout(Widget):
         self.stop_distance_option.action_item.set_enabled(has_long and ui_state.is_offroad())
         self.stop_distance_personality.action_item.set_enabled(has_long and ui_state.is_offroad())
       else:
-        ui_state.params.remove("CustomAccIncrementsEnabled")
-        ui_state.params.remove("SmartCruiseControlVision")
-        ui_state.params.remove("SmartCruiseControlMap")
-        ui_state.params.remove("CurveSpeedControl")
+        if car_recognized:
+          ui_state.params.remove("CustomAccIncrementsEnabled")
+          ui_state.params.remove("SmartCruiseControlVision")
+          ui_state.params.remove("SmartCruiseControlMap")
+          ui_state.params.remove("CurveSpeedControl")
         self.custom_acc_toggle.action_item.set_enabled(False)
         self.scc_v_toggle.action_item.set_enabled(False)
         self.scc_m_toggle.action_item.set_enabled(False)
@@ -232,9 +237,6 @@ class CruiseLayout(Widget):
         self.stop_distance_option.action_item.set_enabled(False)
         self.stop_distance_personality.action_item.set_enabled(False)
 
-      # An unrecognized (mock) car never has openpilot longitudinal. Keep the driver's longitudinal
-      # settings through one, so the real car still has them on the next drive.
-      car_recognized = ui_state.CP.brand != "mock"
       if not has_long and car_recognized:
         ui_state.params.remove("SPFollowingTimeOffset")
         ui_state.params.remove("LegacySpeedControl")

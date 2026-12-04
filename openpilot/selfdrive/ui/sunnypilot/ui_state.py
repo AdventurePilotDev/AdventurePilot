@@ -247,17 +247,22 @@ class UIStateSP:
       self.params.remove("LateralJerkTorqueController")
       self.params.remove("AlphaLongitudinalEnabled")
 
+    # An unrecognized (mock) car has neither ICBM nor openpilot longitudinal. Keep the driver's cruise settings
+    # through one, so the real car still has them on the next drive.
+    mock_car = CP is not None and CP.brand == "mock"
+
     # ICBM: clear if not available or if full longitudinal control is active
     if self.CP_SP is not None:
       if not self.CP_SP.intelligentCruiseButtonManagementAvailable or has_long:
-        self.params.remove("IntelligentCruiseButtonManagement")
+        if not mock_car:
+          self.params.remove("IntelligentCruiseButtonManagement")
         self.has_icbm = False
     else:
       self.params.remove("IntelligentCruiseButtonManagement")
       self.has_icbm = False
 
     # Cruise features requiring longitudinal or ICBM
-    if not (has_long or self.has_icbm):
+    if not (has_long or self.has_icbm) and not mock_car:
       self.params.remove("CustomAccIncrementsEnabled")
       self.params.remove("SmartCruiseControlVision")
       self.params.remove("SmartCruiseControlMap")

@@ -5,7 +5,7 @@ deleted AlphaLongitudinalEnabled, and the next drives ran on stock cruise.
 """
 import pytest
 
-pytest.importorskip("pyray")
+pytest.importorskip("raylib_nb")
 
 from opendbc.car.structs import car
 from openpilot.cereal import custom
@@ -58,3 +58,28 @@ def test_recognized_car_with_alpha_long_keeps_it():
   ui = _ui("rivian", True)
   ui._enforce_constraints()
   assert ui.params.get_bool("AlphaLongitudinalEnabled")
+
+
+CRUISE_KEYS = ("IntelligentCruiseButtonManagement", "CustomAccIncrementsEnabled", "SmartCruiseControlVision",
+               "SmartCruiseControlMap", "CurveSpeedControl")
+
+
+def _ui_cruise(brand):
+  ui = _ui(brand, False)
+  ui.params = FakeParams(**dict.fromkeys(CRUISE_KEYS, True))
+  return ui
+
+
+def test_mock_car_keeps_cruise_settings():
+  ui = _ui_cruise("mock")
+  ui._enforce_constraints()
+  for key in CRUISE_KEYS:
+    assert ui.params.get_bool(key), key
+  assert not ui.has_icbm  # kept for the real car, but not active on the mock one
+
+
+def test_recognized_car_without_long_or_icbm_clears_cruise_settings():
+  ui = _ui_cruise("toyota")
+  ui._enforce_constraints()
+  for key in CRUISE_KEYS:
+    assert not ui.params.get_bool(key), key

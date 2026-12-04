@@ -1,21 +1,27 @@
 """An unrecognized (mock) car at startup must not delete the driver's longitudinal cruise settings.
 
 Seen on a Rivian: after one drive recorded as MOCK, the Cruise settings screen deleted Rivian Resume,
-Following Distance Offset and both Stop Distance settings, and they stayed off on later drives.
+Following Distance Offset and both Stop Distance settings, and they stayed off on later drives. The same
+screen also deleted ICBM, Custom ACC Speed Increments, Smart Cruise Control Vision / Map and Curve Speed Control.
 """
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-pytest.importorskip("pyray")
+pytest.importorskip("raylib_nb")
 
 from opendbc.car.structs import car
 from openpilot.cereal import custom
 import openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise as cruise
 from openpilot.selfdrive.ui.sunnypilot.tests.test_alpha_long_mock_car import FakeParams
 
-KEPT = ("RivianResumeEnabled", "SPFollowingTimeOffset", "SPStopDistance", "SPStopDistancePersonality")
+# need openpilot longitudinal
+LONG_KEYS = ("RivianResumeEnabled", "SPFollowingTimeOffset", "SPStopDistance", "SPStopDistancePersonality", "LegacySpeedControl")
+# need openpilot longitudinal or ICBM
+CRUISE_KEYS = ("CustomAccIncrementsEnabled", "SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedControl")
+ICBM = "IntelligentCruiseButtonManagement"  # only without openpilot longitudinal, on a car that offers it
+KEPT = LONG_KEYS + CRUISE_KEYS + (ICBM,)
 
 
 class _Layout(cruise.CruiseLayout):
@@ -55,5 +61,6 @@ def test_recognized_car_without_long_clears_them(monkeypatch):
 
 def test_rivian_with_long_keeps_them(monkeypatch):
   params = _update(monkeypatch, "rivian", has_long=True)
-  for key in KEPT:
+  for key in LONG_KEYS + CRUISE_KEYS:
     assert params.get_bool(key), key
+  assert not params.get_bool(ICBM)  # ICBM is for cars without openpilot longitudinal
