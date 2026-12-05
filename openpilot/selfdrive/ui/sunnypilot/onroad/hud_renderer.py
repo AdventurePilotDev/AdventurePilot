@@ -4,7 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
@@ -17,6 +17,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartC
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.model_speed_button import ModelSpeedButton, MODEL_OFF_COLOR, MODEL_OFF_DIM_COLOR
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.system.ui.lib.application import gui_app
@@ -39,6 +40,8 @@ class HudRendererSP(HudRenderer):
     self.speed_renderer = SpeedRenderer()
     self.lane_centering_indicator = LaneCenteringIndicator()
     self._torque_bar = TorqueBar(scale=3.0, always=True)
+    self.model_speed_button = ModelSpeedButton()
+    self._set_speed_rect: rl.Rectangle | None = None
 
     self.pcm_cruise_speed: bool = True
     self.show_icbm_status: bool = False
@@ -47,7 +50,7 @@ class HudRendererSP(HudRenderer):
     self.speed_conv: float = CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH
 
   def _update_state(self) -> None:
-    if ui_state.sm.recv_frame["carState"] < ui_state.started_frame:
+    if not ui_state.received_since_started("carState"):
       return
 
     if ui_state.CP_SP is not None:
@@ -85,6 +88,7 @@ class HudRendererSP(HudRenderer):
     y = rect.y + 45
 
     set_speed_rect = rl.Rectangle(x, y, set_speed_width, UI_CONFIG.set_speed_height)
+    self._set_speed_rect = set_speed_rect
     rl.draw_rectangle_rounded(set_speed_rect, 0.35, 10, COLORS.BLACK_TRANSLUCENT)
     rl.draw_rectangle_rounded_lines_ex(set_speed_rect, 0.35, 10, 6, COLORS.BORDER_TRANSLUCENT)
 
@@ -102,6 +106,10 @@ class HudRendererSP(HudRenderer):
           max_color = COLORS.DISENGAGED
         elif ui_state.status == UIStatus.OVERRIDE:
           max_color = COLORS.OVERRIDE
+
+    # "Use Legacy (Chill) Speed Control" on: light blue set speed, over the Speed Limit Assist green (MAX keeps that)
+    if self.model_speed_button.visible() and not self.model_speed_button.model_on:
+      set_speed_color = MODEL_OFF_COLOR if self.is_cruise_set else MODEL_OFF_DIM_COLOR
 
     max_str_size = 60 if self.show_icbm_status else 40
     max_str_y = 15 if self.show_icbm_status else 27
@@ -128,11 +136,20 @@ class HudRendererSP(HudRenderer):
       set_speed_color,
     )
 
+  def user_interacting(self) -> bool:
+    # the road view skips its own tap action (the sidebar) while the MAX box is pressed
+    return self.model_speed_button.visible() and self.model_speed_button.is_pressed
+
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     self.speed_renderer.render(rect)
 
   def _render(self, rect: rl.Rectangle) -> None:
+    self._set_speed_rect = None
     super()._render(rect)
+
+    # the MAX box doubles as the "Use Legacy (Chill) Speed Control" switch while it is on screen
+    if self._set_speed_rect is not None and self.model_speed_button.visible():
+      self.model_speed_button.render(self._set_speed_rect)
 
     if ui_state.torque_bar:
       torque_rect = rect

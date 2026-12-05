@@ -17,6 +17,8 @@ module renamed by an upstream merge, a package that lost its files. Everything p
 belongs in a real test.
 """
 import importlib
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -51,3 +53,19 @@ def test_modules_were_discovered():
 @pytest.mark.parametrize("module_name", UI_MODULES)
 def test_module_imports(module_name):
   importlib.import_module(module_name)
+
+
+def test_no_module_loads_the_old_raylib_binding():
+  # Upstream moved the UI from pyray to raylib_nb. Both stay installed, and each carries its own
+  # copy of raylib, so a module still importing pyray draws through a raylib that never opened a
+  # window. That is a segfault the first time it draws, not an exception, so nothing is logged and
+  # the screen just dies. Run in a fresh interpreter: other tests in this process may load pyray.
+  code = "\n".join([
+    "import importlib, sys",
+    f"for name in {UI_MODULES!r}:",
+    "  importlib.import_module(name)",
+    "print('pyray' in sys.modules)",
+  ])
+  result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=300)
+  assert result.returncode == 0, result.stderr[-2000:]
+  assert result.stdout.strip().splitlines()[-1] == "False", "a UI module imports pyray; use raylib_nb"

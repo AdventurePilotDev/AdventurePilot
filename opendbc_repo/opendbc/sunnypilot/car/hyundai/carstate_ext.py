@@ -15,6 +15,8 @@ from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 
 class CarStateExt:
+  cruise_btns_msg_canfd: str
+
   def __init__(self, CP, CP_SP):
     self.CP = CP
     self.CP_SP = CP_SP
@@ -46,7 +48,7 @@ class CarStateExt:
 
     return speed_limit
 
-  def update(self, ret: structs.CarState, ret_sp: structs.CarStateSP, can_parsers: dict[StrEnum, CANParser], speed_conv: float) -> None:
+  def update_ext(self, ret: structs.CarState, ret_sp: structs.CarStateSP, can_parsers: dict[StrEnum, CANParser], speed_conv: float) -> None:
     cp = can_parsers[Bus.pt]
     cp_cam = can_parsers[Bus.cam]
 
@@ -95,6 +97,11 @@ class CarStateExt:
       self.msg_162 = copy.copy(cp_cam.vl["CCNC_0x162"])
       self.mdps = copy.copy(cp.vl["MDPS"])
       self.cruise_info = copy.copy(cp_cam.vl["SCC_CONTROL"])
-      self.cruise_buttons_msg = copy.copy(cp.vl["CRUISE_BUTTONS"])
+      # reading a message adds it to the parser, and one the car doesn't send is never valid
+      if not self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS:
+        self.cruise_buttons_msg = copy.copy(cp.vl["CRUISE_BUTTONS"])
+
+    if self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS and self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
+      self.cruise_buttons_msg = copy.copy(cp.vl[self.cruise_btns_msg_canfd])
 
     ret_sp.speedLimit = self.update_speed_limit(cp, cp_cam) * speed_factor

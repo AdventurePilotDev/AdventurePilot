@@ -1,8 +1,6 @@
 import io
 from email.message import Message
-from types import SimpleNamespace
-
-from openpilot.system.webrtc.webrtcd import WebrtcdHandler, cors_origin_allowed
+from openpilot.system.webrtc.webrtcd import WebrtcdHandler, WebrtcdHTTPServer, cors_origin_allowed
 
 
 def test_cors_origins():
@@ -24,7 +22,7 @@ def _response(origin: str | None, method: str = "OPTIONS", path: str = "/stream"
   handler.headers = headers
   handler.command, handler.path, handler.request_version = method, path, "HTTP/1.1"
   handler.wfile = io.BytesIO()
-  handler.server = SimpleNamespace()
+  handler.server = WebrtcdHTTPServer.__new__(WebrtcdHTTPServer)  # dispatch asserts the server type; never bound
   handler.requestline = f"{method} {path} HTTP/1.1"
   handler.client_address = ("127.0.0.1", 0)
   getattr(handler, f"do_{method}")()
