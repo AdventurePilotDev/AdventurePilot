@@ -145,7 +145,7 @@ class CarState(CarStateBase, CarStateExt):
     self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
     self.torque_tx_refused = len(cp_refused.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"]) > 0
 
-    CarStateExt.update(self, ret, can_parsers)
+    CarStateExt.update_ext(self, ret, can_parsers)
 
     return ret, ret_sp
 

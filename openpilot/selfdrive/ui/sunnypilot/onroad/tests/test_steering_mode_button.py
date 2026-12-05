@@ -5,7 +5,7 @@ capnp messages; only Params is replaced, by a dict with the same get_bool/put_bo
 """
 import pytest
 
-pytest.importorskip("pyray")
+pytest.importorskip("raylib_nb")
 
 from opendbc.car.rivian.values import RivianFlags
 from opendbc.car.structs import car
@@ -58,7 +58,7 @@ def drive(monkeypatch):
   def _set(cp=None, lat_active=True, recv_frame=10, started_frame=5):
     monkeypatch.setattr(ui_state, "CP", cp if cp is not None else _cp())
     monkeypatch.setattr(ui_state, "sm", FakeSubMaster(lat_active, recv_frame))
-    monkeypatch.setattr(ui_state, "started_frame", started_frame)
+    monkeypatch.setattr(ui_state, "_started_frame", started_frame)
   return _set
 
 

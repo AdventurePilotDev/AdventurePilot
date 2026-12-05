@@ -4,7 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import pyray as rl
+import raylib_nb as rl
 
 from opendbc.car.rivian.values import RivianFlags
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -33,7 +33,7 @@ class LateralMode:
     # only on angle-capable hardware: a torque-only truck coasting at ~0 commanded torque
     # must never read as "angle" (the unified branch serves both from one CP shape)
     if (cp is None or cp.brand != "rivian" or not (cp.flags & RivianFlags.ANGLE_HARNESS)
-        or sm.recv_frame["carControl"] < ui_state.started_frame or not sm["carControl"].latActive):
+        or not ui_state.received_since_started("carControl") or not sm["carControl"].latActive):
       self.mode = None
       return
 

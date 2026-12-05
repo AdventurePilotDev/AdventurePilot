@@ -81,7 +81,7 @@ class CarController(CarControllerBase, MadsCarController):
     self.erc.angle_offset_deg = angle_offset_deg
 
   def update(self, CC, CC_SP, CS, now_nanos):
-    MadsCarController.update(self, CC, CC_SP, CS)
+    MadsCarController.update_mads(self, CC, CC_SP, CS)
     # Stop steering on this frame's brake press when MADS drops lateral on the brake. The panda reads the
     # pedal straight off the bus and revokes lateral at once, a few frames before carControl catches up,
     # and rejects every 0x110 still asking for angle in between. The EPAS sees those missing frames as a
