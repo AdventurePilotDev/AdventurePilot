@@ -38,6 +38,16 @@ class OptionControlSP(ItemAction):
     self.use_float_scaling = use_float_scaling
     self.current_value = min_value
     self.label_callback = label_callback
+    self._read_param()
+
+    # Initialize font and button styles
+    self._font = gui_app.font(FontWeight.MEDIUM)
+
+    # Layout rectangles for components
+    self.minus_btn_rect = rl.Rectangle(0, 0, 0, 0)
+    self.plus_btn_rect = rl.Rectangle(0, 0, 0, 0)
+
+  def _read_param(self) -> None:
     if self.value_map:
       for key in self.value_map:
         if self.value_map[key] == self.params.get(self.param_key, return_default=True):
@@ -47,12 +57,10 @@ class OptionControlSP(ItemAction):
       value = self.params.get(self.param_key, return_default=True)
       self.current_value = int(float(value) * 100.0) if self.use_float_scaling else int(value)
 
-    # Initialize font and button styles
-    self._font = gui_app.font(FontWeight.MEDIUM)
-
-    # Layout rectangles for components
-    self.minus_btn_rect = rl.Rectangle(0, 0, 0, 0)
-    self.plus_btn_rect = rl.Rectangle(0, 0, 0, 0)
+  def show_event(self):
+    # re-read on reopen: the value may have been changed meanwhile, e.g. from Sunnylink or by the car itself
+    self._read_param()
+    super().show_event()
 
   def get_value(self) -> int:
     """Get the current value of the control"""
