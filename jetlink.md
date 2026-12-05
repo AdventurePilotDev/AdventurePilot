@@ -2,16 +2,9 @@
 
 **Applies to:** any car AdventurePilot supports, on a **comma 3X or comma 4**.
 
-**Where it has landed:** only on two experimental branches, from 17 November 2026:
+**Where it has landed:** `dev` (torque steering) and `dev-a` (angle steering with the angle harness), from 5 December 2026. It first appeared on the experimental branches `devj` and `devj-a` on 17 November 2026; you no longer need those. Jetlink is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
 
-| Branch | For |
-| :---- | :---- |
-| `devj` | Torque steering (the same as `dev`, plus Jetlink) |
-| `devj-a` | Angle steering with the angle harness (the same as `dev-a`, plus Jetlink) |
-
-Jetlink is **not** on `dev`, `dev-a`, `stg` / `stg-a` or `rel` / `rel-a`.
-
-> **Experimental, and not yet road tested on AdventurePilot.** These branches have only been checked on the bench so far. Jetlink itself is already used on other openpilot forks, and when the AdventurePilot version was tried on a comma with a Mac, the big model ran at full speed for several sessions of a few minutes each. Only use it if you are comfortable being an early tester, and be ready to take over at any time.
+> **Experimental.** Jetlink is off unless you turn it on, and it is still an early feature on AdventurePilot. Jetlink itself is already used on other openpilot forks, and when the AdventurePilot version was tried on a comma with a Mac, the big model ran at full speed for several sessions of a few minutes each. Only use it if you are comfortable being an early tester, and be ready to take over at any time.
 
 Jetlink is built by zoompilot ([zoompilot/jetlink](https://github.com/zoompilot/jetlink)). Nimijneb added it to AdventurePilot, with help from Rawsignal, and Gerrylum's version for his own fork supplied the Sunnylink setting.
 
@@ -25,7 +18,7 @@ openpilot can drive with one of two kinds of driving model: a **small model**, w
 - When the big model is ready, you choose when it takes over.
 - If the link drops or falls behind, the comma warns you and carries on driving on the small model.
 
-Nothing changes unless you turn Jetlink on. With it off, `devj` drives exactly like `dev`, and `devj-a` exactly like `dev-a`.
+Nothing changes unless you turn Jetlink on. With it off, the car drives exactly as it does without Jetlink.
 
 ---
 
@@ -62,7 +55,7 @@ Do the setup with the car parked and both devices online. The cables guide is al
 
 ## Setting it up on the comma
 
-1. **Install the branch.** Change the comma's software branch to `devj` (torque steering) or `devj-a` (angle steering). The first start on the new branch builds the software, which takes several minutes.
+1. **Install the branch.** Change the comma's software branch to `dev` (torque steering) or `dev-a` (angle steering). Both are prebuilt, so the first start does not need to build anything.
 2. **Reboot the comma once more** after it finishes, so that the new Jetlink setting appears.
 3. **Turn Jetlink on**, with the car parked:
    - **On the device:** **Settings > Models > Jetlink**. Tap to step through **Off**, **USB** and **iOS**.
@@ -99,9 +92,9 @@ The small model always drives first. When the big model is ready, the comma tell
 - **ADB is switched off while Jetlink is using the USB-C port.** If you use ADB over USB for development, it turns off on its own while Jetlink holds the port.
 - **Parking.** When the comma powers down after a drive, it asks an always-on Jetson to power down as well, waiting up to about 30 seconds. A Jetson set up as **Always on** then wakes again when the car starts.
 - **Each frame has 50 ms.** The computer must finish the big model inside that time, every frame. A hot computer, a laptop going to sleep, or a poor cable can make it miss, which shows up as Jetlink Lost. Keep laptops powered and awake, and keep the iPhone app on screen.
-- **Turning it off:** set **Jetlink** back to **Off** under **Settings > Models** (car parked), or switch back to `dev` / `dev-a`.
+- **Turning it off:** set **Jetlink** back to **Off** under **Settings > Models** (car parked).
 
 ### Help
 
-- Jetlink's own [troubleshooting guide](https://github.com/zoompilot/jetlink/blob/main/docs/troubleshooting.md) and [daily use guide](https://github.com/zoompilot/jetlink/blob/main/docs/using-jetlink.md) apply here too. Where they mention zoompilot's or StarPilot's branches, read `devj` or `devj-a`.
+- Jetlink's own [troubleshooting guide](https://github.com/zoompilot/jetlink/blob/main/docs/troubleshooting.md) and [daily use guide](https://github.com/zoompilot/jetlink/blob/main/docs/using-jetlink.md) apply here too. Where they mention zoompilot's or StarPilot's branches, read `dev` or `dev-a`.
 - When reporting a problem, include your computer or phone, the comma model, the driving model, the exact alert, and when it happened.
