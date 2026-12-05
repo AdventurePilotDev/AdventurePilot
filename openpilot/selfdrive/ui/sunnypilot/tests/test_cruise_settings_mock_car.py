@@ -17,7 +17,8 @@ import openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise as cruise
 from openpilot.selfdrive.ui.sunnypilot.tests.test_alpha_long_mock_car import FakeParams
 
 # need openpilot longitudinal
-LONG_KEYS = ("RivianResumeEnabled", "SPFollowingTimeOffset", "SPStopDistance", "SPStopDistancePersonality", "LegacySpeedControl")
+LONG_KEYS = ("RivianResumeEnabled", "SPFollowingTimeOffset", "SPStopDistance", "SPStopDistancePersonality", "LegacySpeedControl",
+             "SPLiveSpeedCorrectionEnabled", "SPCruiseSpeedOffset", "RivianCruiseButtonOffset")
 # need openpilot longitudinal or ICBM
 CRUISE_KEYS = ("CustomAccIncrementsEnabled", "SmartCruiseControlVision", "SmartCruiseControlMap", "CurveSpeedControl")
 ICBM = "IntelligentCruiseButtonManagement"  # only without openpilot longitudinal, on a car that offers it
@@ -40,6 +41,7 @@ def _update(monkeypatch, brand, has_long):
     has_longitudinal_control=has_long,
     params=params,
     is_offroad=lambda: True,
+    is_metric=False,
   )
   monkeypatch.setattr(cruise, "ui_state", fake_ui_state)
   monkeypatch.setattr(cruise.Widget, "_update_state", lambda self: None)
