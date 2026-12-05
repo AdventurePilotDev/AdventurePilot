@@ -229,7 +229,10 @@ class UIState(UIStateSP):
       if self.started:
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
-        self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and not usb_host_connected())
+        # a cable plus compiled big-model files means a chestnut, unless a USB host is on the port or Jetlink is on:
+        # then the cable is a phone or computer, and the chestnut state would read failed all drive
+        self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and
+                                                                            not usb_host_connected() and not jetlink_adapter.link_on())
 
       for callback in self._offroad_transition_callbacks:
         callback()
