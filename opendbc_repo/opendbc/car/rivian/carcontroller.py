@@ -5,6 +5,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.riviancan import create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status
+from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.torque_rt import TorqueRtLimiter
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 
@@ -65,6 +66,7 @@ class CarController(CarControllerBase, MadsCarController):
     self.angle_limit_counter = 0
     self.cancel_frames = 0
     self.rt_limiter = TorqueRtLimiter()  # keeps torque requests inside the panda's real-time check
+    self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
     # releasing the TOI request to clear a latched EPAS ToiFlt
     self.toi_fault_frames = 0
     self.frames_since_refusal = TOI_CLEAR_QUIET_FRAMES
@@ -203,11 +205,15 @@ class CarController(CarControllerBase, MadsCarController):
       # condition here, against this frame's CarState, gets the request to zero in time so the stream
       # never breaks. Nothing about the safety checks changes; openpilot just agrees with them sooner.
       long_allowed = CC.longActive and CS.out.cruiseState.enabled and not CS.out.gasPressed and not CS.out.brakePressed
+      # At a stop, hold the brake until openpilot clearly asks to move off, so a plan that hovers on the stop/go
+      # threshold does not nudge the truck forward. See standstill_hold.py.
+      long_accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill,
+                                               CS.out.vEgo, long_allowed)
       if long_allowed:
         # Cancel the VDM's uncompensated regen/creep drag so the truck delivers the accel we ask for
         # (less over-braking, more willing accel). Speed-scheduled, ramps from 0 at standstill so we
         # still hold the brake at a stop. See CarControllerParams.ACCEL_FF_DRAG_*.
-        accel = actuators.accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
+        accel = long_accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
         accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
       else:
         accel = 0.0
