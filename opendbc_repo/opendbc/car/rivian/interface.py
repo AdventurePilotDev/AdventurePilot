@@ -42,9 +42,14 @@ class CarInterface(CarInterfaceBase):
     ret.steerControlType = structs.CarParams.SteerControlType.torque
     ret.radarUnavailable = True
 
-    # TODO: pending finding/handling missing set speed
-    ret.alphaLongitudinalAvailable = False
-    # openpilot longitudinal is turned on in _get_params_sp, and only when the longitudinal harness (0x131a) is present
+    # Upstream (opendbc #3805): Gen 1 trucks can run alpha longitudinal on the stock comma harness, no kit needed.
+    # Still opt-in (AlphaLongitudinalEnabled, a development-only toggle) and the panda only accepts 0x160 on
+    # ALLOW_DEBUG builds. GEN2 is untested upstream, so it still needs the longitudinal harness (_get_params_sp).
+    # Without the kit there is no set-speed source: cruiseState.speed stays at V_CRUISE_MAX (see carstate).
+    ret.alphaLongitudinalAvailable = docs or not (ret.flags & RivianFlags.GEN2)
+    if alpha_long and ret.alphaLongitudinalAvailable:
+      ret.openpilotLongitudinalControl = True
+      ret.safetyConfigs[0].safetyParam |= RivianSafetyFlags.LONG_CONTROL.value
 
     # Measured command->aEgo lag = 0.26-0.38 s (xcorr across routes c17ea97d 0000000b/00000002, corr 0.98;
     # tools plant_tracking.py). 0.2 was UNDER the plant delay, so the planner under-anticipated the VDM ->

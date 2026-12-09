@@ -80,11 +80,16 @@ class TestHarnessDetection(unittest.TestCase):
     self.assertTrue(_get_cp(gen2=True).flags & RivianFlags.GEN2)
 
   def test_long_kit_detection_sp(self):
-    for long_kit in (False, True):
-      cp = _get_cp(long_kit=long_kit)
-      cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, _fp(long_kit=long_kit), [], alpha_long=False, is_release_sp=False, docs=False)
-      self.assertEqual(bool(cp_sp.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE), long_kit)
-      self.assertEqual(cp.alphaLongitudinalAvailable, long_kit)
+    # Gen 1 is eligible for alpha long on any harness (upstream opendbc #3805); on Gen 2 only the kit makes it available
+    for gen2 in (False, True):
+      for long_kit in (False, True):
+        with self.subTest(gen2=gen2, long_kit=long_kit):
+          cp = _get_cp(gen2=gen2, long_kit=long_kit)
+          cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, _fp(gen2=gen2, long_kit=long_kit), [], alpha_long=False,
+                                             is_release_sp=False, docs=False)
+          self.assertEqual(bool(cp_sp.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE), long_kit)
+          self.assertEqual(cp.alphaLongitudinalAvailable, long_kit or not gen2)
+          self.assertFalse(cp.openpilotLongitudinalControl)  # alpha_long off: never on
 
 
 def _mock_cs(cp, gen2=False, v_ego=10.0, eac_status=1):
