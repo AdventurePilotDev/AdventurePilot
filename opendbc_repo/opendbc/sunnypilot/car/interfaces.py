@@ -17,6 +17,7 @@ from opendbc.car.ford.values import FordFlags
 from opendbc.car.gm.values import GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.rivian.values import RivianSafetyFlags
 from opendbc.car.subaru.values import SubaruFlags
 from opendbc.car.toyota.values import ToyotaFlags
 from opendbc.car.volkswagen.values import VolkswagenFlags
@@ -116,6 +117,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_coop_steering(CP, CP_SP, params_dict)
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
+  _initialize_rivian_stock_harness_long(CP, CP_SP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
@@ -166,6 +168,27 @@ def _initialize_rivian_enhanced_mads(CP: structs.CarParams, CP_SP: structs.CarPa
     if str(params_dict.get("RivianEnhancedMads", False)) in ("1", "True"):
       CP_SP.flags |= RivianFlagsSP.ENHANCED_MADS.value
       CP_SP.safetyParam |= RivianSafetyFlagsSP.ENHANCED_MADS
+
+
+def _initialize_rivian_stock_harness_long(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
+                                          params_dict: dict[str, str]) -> None:
+  # openpilot longitudinal normally requires the longitudinal harness. What that harness adds is the set-speed
+  # buttons, blind-spot-monitor signals and radar tracks on its extra bus; the stock harness already carries the
+  # ACC actuation path. With this opt-in, a stock-harness truck can run openpilot long too. There are no wheel
+  # +/- buttons then, so the set speed stays pinned at V_CRUISE_MAX (145 kph / 90 mph): brake to slow, press the
+  # accelerator to go faster. Off by default, and it also needs "openpilot longitudinal control" to be enabled.
+  if CP.brand != 'rivian':
+    return
+  if CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
+    return  # the harness is present; _get_params_sp already enabled openpilot longitudinal
+  if str(params_dict.get("RivianStockHarnessLong", False)) not in ("1", "True"):
+    return
+  if str(params_dict.get("AlphaLongitudinalEnabled", False)) not in ("1", "True"):
+    return
+
+  CP.alphaLongitudinalAvailable = True
+  CP.openpilotLongitudinalControl = True
+  CP.safetyConfigs[0].safetyParam |= RivianSafetyFlags.LONG_CONTROL.value
 
 
 def _initialize_radar_tracks(CP: structs.CarParams, CP_SP: structs.CarParamsSP,

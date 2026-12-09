@@ -47,7 +47,19 @@ class RivianSettings(BrandSettings):
       label_callback=offtrack_gain_label,
     )
 
-    self.items = [self.offtrack, self.offtrack_gain]
+    self.stock_harness_long = toggle_item_sp(
+      lambda: tr("openpilot Longitudinal on the Stock Harness (Beta)"),
+      description=lambda: tr(
+        "Drives acceleration and braking with openpilot without the Xnor longitudinal harness. The stock harness "
+        "cannot see the wheel + and - buttons, so the set speed stays pinned at the 90 mph maximum: brake to slow, "
+        "accelerate to go faster. Blind-spot monitoring and radar lead following stay unavailable, and the truck's "
+        "own ACC cancel path is shared, so keep a foot ready to brake. Requires openpilot longitudinal control to "
+        "be enabled. Takes effect after changing from OffRoad to OnRoad."
+      ),
+      param="RivianStockHarnessLong",
+    )
+
+    self.items = [self.offtrack, self.offtrack_gain, self.stock_harness_long]
 
   def update_settings(self):
     # Offroad only, as in Sunnylink
@@ -55,3 +67,4 @@ class RivianSettings(BrandSettings):
     self.offtrack.action_item.set_enabled(offroad)
     self.offtrack_gain.action_item.set_enabled(offroad)
     self.offtrack_gain.set_visible(self.offtrack.action_item.get_state())
+    self.stock_harness_long.action_item.set_enabled(offroad)

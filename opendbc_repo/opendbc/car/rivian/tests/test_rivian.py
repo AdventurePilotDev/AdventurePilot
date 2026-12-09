@@ -272,3 +272,47 @@ class TestRivianHarnessEligibility(unittest.TestCase):
             ret = structs.CarState()
             cs.update_ext(ret, parsers)
             self.assertEqual((ret.leftBlindspot, ret.rightBlindspot), (left, right) if harness else (False, False))
+
+
+class TestRivianStockHarnessLongToggle(unittest.TestCase):
+  """openpilot longitudinal on the stock harness is opt-in: a leftover AlphaLongitudinalEnabled alone must not
+  turn it on (see test_harness_only_bsm_and_longitudinal), and the harness path must keep working unchanged."""
+
+  @staticmethod
+  def _cp(harness: bool):
+    from opendbc.car.rivian.interface import CarInterface
+    fingerprint = gen_empty_fingerprint()
+    fingerprint[0][0x321] = 7
+    if harness:
+      fingerprint[1][0x131a] = 8
+    cp = CarInterface.get_params(CAR.RIVIAN_R1, fingerprint, [], True, False, False)
+    sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, fingerprint, [], True, False, False)
+    return cp, sp
+
+  def test_toggle_enables_openpilot_long_without_harness(self):
+    from opendbc.car.rivian.values import RivianSafetyFlags
+    from opendbc.sunnypilot.car.interfaces import _initialize_rivian_stock_harness_long, has_bsm
+
+    for toggle, alpha_long in ((True, True), (False, True), (True, False)):
+      with self.subTest(toggle=toggle, alpha_long=alpha_long):
+        cp, sp = self._cp(harness=False)
+        _initialize_rivian_stock_harness_long(cp, sp, {
+          "RivianStockHarnessLong": "1" if toggle else "0",
+          "AlphaLongitudinalEnabled": "1" if alpha_long else "0",
+        })
+        expected = toggle and alpha_long
+        self.assertEqual(cp.openpilotLongitudinalControl, expected)
+        self.assertEqual(cp.alphaLongitudinalAvailable, expected)
+        self.assertEqual(bool(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.LONG_CONTROL), expected)
+        # the stock harness does not carry the blind-spot or radar buses
+        self.assertFalse(has_bsm(cp, sp))
+
+  def test_toggle_is_a_noop_with_the_harness(self):
+    from opendbc.sunnypilot.car.interfaces import _initialize_rivian_stock_harness_long
+
+    cp, sp = self._cp(harness=True)
+    _initialize_rivian_stock_harness_long(cp, sp, {
+      "RivianStockHarnessLong": "0",
+      "AlphaLongitudinalEnabled": "1",
+    })
+    self.assertTrue(cp.openpilotLongitudinalControl)
