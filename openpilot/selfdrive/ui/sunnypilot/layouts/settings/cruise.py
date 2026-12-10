@@ -6,6 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 from enum import IntEnum
 
+from openpilot.common.constants import CV
+
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr, tr_noop
@@ -33,6 +35,21 @@ ONROAD_ONLY_DESCRIPTION = tr_noop("Start the vehicle to check vehicle compatibil
 
 def _stop_distance_label(v: int) -> str:
   return f"{v / 10:.1f}m"
+
+
+def _rivian_button_offset_label(v: int) -> str:
+  if v == 0:
+    return tr("Default")
+  return str(v)
+
+
+def _cruise_speed_offset_label(v: int) -> str:
+  # the offset is learned and stored in whole km/h; on an imperial car show the mph it amounts to as well
+  if v == 0:
+    return tr("Default")
+  if ui_state.is_metric:
+    return f"{v:+d} km/h"
+  return f"{v:+d} km/h ({v * CV.KPH_TO_MPH:+.1f} mph)"
 
 
 def _t_follow_offset_label(v: int) -> str:
@@ -132,6 +149,34 @@ class CruiseLayout(Widget):
       label_callback=_t_follow_offset_label,
       inline=True)
 
+    self.live_speed_correction_toggle = toggle_item_sp(
+      title=tr("Live Learning Speed Correction"),
+      description=tr("Let the car learn how far its wheel speed drifts from GPS, and aim the cruise " +
+                     "set speed at the GPS figure. Also corrects the Always Display True Speed readout. " +
+                     "Takes effect after changing from OffRoad to OnRoad."),
+      param="SPLiveSpeedCorrectionEnabled",
+      callback=self._on_live_speed_correction_toggle)
+
+    self.cruise_speed_offset = option_item_sp(
+      title=tr("Speed Correction Offset"),
+      description="",
+      param="SPCruiseSpeedOffset",
+      min_value=-5,
+      max_value=5,
+      value_change_step=1,
+      label_callback=_cruise_speed_offset_label,
+      inline=True)
+
+    self.rivian_button_offset = option_item_sp(
+      title=tr("Rivian: Cruise Button Offset"),
+      description="",
+      param="RivianCruiseButtonOffset",
+      min_value=0,
+      max_value=6,
+      value_change_step=1,
+      label_callback=_rivian_button_offset_label,
+      inline=True)
+
     self.sla_settings_button = simple_button_item_sp(
       button_text=lambda: tr("Speed Limit"),
       button_width=800,
@@ -156,7 +201,10 @@ class CruiseLayout(Widget):
       self.stop_distance_option,
       self.stop_distance_personality,
       self.following_time_offset,
+      self.live_speed_correction_toggle,
+      self.cruise_speed_offset,
       self.rivian_resume_toggle,
+      self.rivian_button_offset,
       self.sla_settings_button,
     ]
     return items
@@ -186,12 +234,16 @@ class CruiseLayout(Widget):
     if ui_state.CP is not None and ui_state.CP_SP is not None:
       has_icbm = ui_state.has_icbm
       has_long = ui_state.has_longitudinal_control
+      # An unrecognized (mock) car never has openpilot longitudinal or ICBM. Keep the driver's cruise
+      # settings through one, so the real car still has them on the next drive.
+      car_recognized = ui_state.CP.brand != "mock"
 
       if ui_state.CP_SP.intelligentCruiseButtonManagementAvailable and not has_long:
         self.icbm_toggle.action_item.set_enabled(ui_state.is_offroad())
         self.icbm_toggle.set_description(tr(ICBM_DESC))
       else:
-        ui_state.params.remove("IntelligentCruiseButtonManagement")
+        if car_recognized:
+          ui_state.params.remove("IntelligentCruiseButtonManagement")
         self.icbm_toggle.action_item.set_enabled(False)
 
         long_desc = ICMB_UNAVAILABLE
@@ -218,11 +270,24 @@ class CruiseLayout(Widget):
         self.model_controls_speed_toggle.action_item.set_enabled(has_long and ui_state.is_offroad())
         self.stop_distance_option.action_item.set_enabled(has_long and ui_state.is_offroad())
         self.stop_distance_personality.action_item.set_enabled(has_long and ui_state.is_offroad())
+        self.live_speed_correction_toggle.action_item.set_enabled(has_long and ui_state.is_offroad())
+        live_spd = has_long and ui_state.params.get_bool("SPLiveSpeedCorrectionEnabled")
+        self.cruise_speed_offset.set_visible(live_spd)
+        self.cruise_speed_offset.action_item.set_enabled(live_spd and ui_state.is_offroad())
+
+        example = "2 km/h" if ui_state.is_metric else "2 km/h (about 1.2 mph)"
+        new_spd_desc = tr("How far the wheel speed reads above GPS, in whole km/h, learned while cruising. " +
+                          f"Positive means the wheels read high, for example +2 if they read {example} above GPS. " +
+                          "Usually 0 on standard tires. Set it by hand if you already know your tire bias. " +
+                          "Takes effect after changing from OffRoad to OnRoad.")
+        if self.cruise_speed_offset.description != new_spd_desc:
+          self.cruise_speed_offset.set_description(new_spd_desc)
       else:
-        ui_state.params.remove("CustomAccIncrementsEnabled")
-        ui_state.params.remove("SmartCruiseControlVision")
-        ui_state.params.remove("SmartCruiseControlMap")
-        ui_state.params.remove("CurveSpeedControl")
+        if car_recognized:
+          ui_state.params.remove("CustomAccIncrementsEnabled")
+          ui_state.params.remove("SmartCruiseControlVision")
+          ui_state.params.remove("SmartCruiseControlMap")
+          ui_state.params.remove("CurveSpeedControl")
         self.custom_acc_toggle.action_item.set_enabled(False)
         self.scc_v_toggle.action_item.set_enabled(False)
         self.scc_m_toggle.action_item.set_enabled(False)
@@ -231,27 +296,49 @@ class CruiseLayout(Widget):
         self.model_controls_speed_toggle.action_item.set_enabled(False)
         self.stop_distance_option.action_item.set_enabled(False)
         self.stop_distance_personality.action_item.set_enabled(False)
+        self.live_speed_correction_toggle.action_item.set_enabled(False)
+        self.cruise_speed_offset.set_visible(False)
+        self.cruise_speed_offset.action_item.set_enabled(False)
 
-      if not has_long:
+      if not has_long and car_recognized:
         ui_state.params.remove("SPFollowingTimeOffset")
         ui_state.params.remove("LegacySpeedControl")
         ui_state.params.remove("SPStopDistance")
         ui_state.params.remove("SPStopDistancePersonality")
+        ui_state.params.remove("SPLiveSpeedCorrectionEnabled")
+        ui_state.params.remove("SPCruiseSpeedOffset")
 
       is_rivian_long = ui_state.CP.brand == "rivian" and has_long
       self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
-      if not is_rivian_long:
+      self.rivian_button_offset.set_visible(is_rivian_long)
+      self.rivian_button_offset.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
+      if not is_rivian_long and car_recognized:
         ui_state.params.remove("RivianResumeEnabled")
+        ui_state.params.remove("RivianCruiseButtonOffset")
+
+      step_text = "10 km/h" if ui_state.is_metric else "5 mph"
+      range_text = "1 to 6" if ui_state.is_metric else "1 to 4"
+      new_btn_desc = tr("Shifts the grid a long press of the speed button snaps to. " +
+                        f"The set speed lands on multiples of {step_text} plus this offset. " +
+                        f"0 leaves it on plain multiples of {step_text}. Useful range: {range_text}. " +
+                        "Takes effect after changing from OffRoad to OnRoad.")
+      if self.rivian_button_offset.description != new_btn_desc:
+        self.rivian_button_offset.set_description(new_btn_desc)
 
     else:
       has_icbm = has_long = False
       self.icbm_toggle.action_item.set_enabled(False)
       self.icbm_toggle.set_description(tr(ONROAD_ONLY_DESCRIPTION))
       self.rivian_resume_toggle.action_item.set_enabled(False)
+      self.rivian_button_offset.set_visible(False)
+      self.rivian_button_offset.action_item.set_enabled(False)
       self.following_time_offset.action_item.set_enabled(False)
       self.model_controls_speed_toggle.action_item.set_enabled(False)
       self.stop_distance_option.action_item.set_enabled(False)
       self.stop_distance_personality.action_item.set_enabled(False)
+      self.live_speed_correction_toggle.action_item.set_enabled(False)
+      self.cruise_speed_offset.set_visible(False)
+      self.cruise_speed_offset.action_item.set_enabled(False)
 
     show_custom_acc_desc = False
 
@@ -276,6 +363,9 @@ class CruiseLayout(Widget):
         self.custom_acc_toggle.show_description(True)
 
     self._on_custom_acc_toggle(self.custom_acc_toggle.action_item.get_state())
+
+  def _on_live_speed_correction_toggle(self, state):
+    self.cruise_speed_offset.set_visible(state)
 
   def _on_stop_distance_changed(self, value: int) -> None:
     below_max = value < 60

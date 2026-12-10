@@ -171,8 +171,16 @@ class UIState(UIStateSP):
 
   def _params_refresh_worker(self):
     drop_realtime()
+    last_error = None
     while True:
-      self.update_params()
+      # one bad param must not kill this thread, or every settings screen freezes until reboot
+      try:
+        self.update_params()
+        last_error = None
+      except Exception as e:
+        if repr(e) != last_error:  # log each new error once, not 5 times a second
+          cloudlog.exception("ui.params_refresh_worker")
+          last_error = repr(e)
       time.sleep(PARAM_UPDATE_TIME)
 
   def _update_state(self) -> None:
@@ -229,7 +237,10 @@ class UIState(UIStateSP):
       if self.started:
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
-        self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and not usb_host_connected())
+        # a cable plus compiled big-model files means a chestnut, unless a USB host is on the port or Jetlink is on:
+        # then the cable is a phone or computer, and the chestnut state would read failed all drive
+        self.chestnut_present = self.sm["deviceState"].chestnutPresent or (self.chestnut_compiled and self.usb_connected and
+                                                                            not usb_host_connected() and not jetlink_adapter.link_on())
 
       for callback in self._offroad_transition_callbacks:
         callback()

@@ -33,6 +33,7 @@ from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import update_car_
 from openpilot.sunnypilot.sunnylink.api import SunnylinkApi
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, get_param_as_byte, save_param_from_base64_encoded_string
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities, CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS
+from openpilot.sunnypilot.sunnylink.offroad_only import load_offroad_only_params
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 
 SUNNYLINK_ATHENA_HOST = os.getenv('SUNNYLINK_ATHENA_HOST', 'wss://athena.sunnylink.ai')
@@ -62,6 +63,14 @@ BLOCKED_PARAMS = {
   "OnroadCycleRequested",      # Prevent remote cycle trigger
   "ParamsVersion",         # Device-managed version counter
 }
+
+# Settings the schema marks parked-only. The phone app greys them out while driving, but a stale page or a queued
+# write can still arrive, so the device refuses them itself while onroad.
+try:
+  OFFROAD_ONLY_PARAMS: frozenset[str] = load_offroad_only_params()
+except Exception:
+  cloudlog.exception("sunnylinkd: failed to load settings_ui.json for parked-only enforcement")
+  OFFROAD_ONLY_PARAMS = frozenset()
 
 
 def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
@@ -242,23 +251,33 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
 
 @dispatcher.add_method(params_to_update=dict_of(PARAM_KEY, BASE64), compression=boolean)
 def saveParams(params_to_update: dict[str, str], compression: bool = False) -> None:
+  # the device publishes IsOffroad; there is no IsOnroad key, and asking for one would raise for every write
+  is_onroad = not params.get_bool("IsOffroad")
+  wrote_any = False
+
   for key, value in params_to_update.items():
     # disallow modifications to blocked parameters
     if key in BLOCKED_PARAMS:
       cloudlog.warning(f"sunnylinkd.saveParams.blocked: Attempted to modify blocked parameter '{key}'")
       continue
 
+    # a setting the schema marks parked-only stays parked-only however the write arrives
+    if is_onroad and key in OFFROAD_ONLY_PARAMS:
+      cloudlog.warning(f"sunnylinkd.saveParams.offroad_only: '{key}' rejected (device is onroad)")
+      continue
+
     try:
       save_param_from_base64_encoded_string(key, value, compression)
+      wrote_any = True
     except Exception as e:
       cloudlog.error(f"sunnylinkd.saveParams.exception {e}")
 
-  # Increment version counter for frontend change detection
-  try:
-    current = int(params.get("ParamsVersion") or "0")
-    params.put("ParamsVersion", str(current + 1), block=True)
-  except Exception:
-    pass
+  # Increment version counter for frontend change detection, only when something actually changed
+  if wrote_any:
+    try:
+      params.put("ParamsVersion", (params.get("ParamsVersion") or 0) + 1, block=True)
+    except Exception as e:
+      cloudlog.error(f"sunnylinkd.saveParams.version_bump_failed {e}")
 
 
 def startLocalProxy(global_end_event: threading.Event, remote_ws_uri: str, local_port: int) -> dict[str, int]:

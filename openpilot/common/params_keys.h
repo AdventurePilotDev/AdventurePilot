@@ -220,6 +220,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShowTurnSignals", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"StandstillTimer", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TrueVEgoUI", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // GPS/WHEEL speed-source badge. The four tuning values are stored in tenths so they can live in
+    // INT params: 15 = 1.5 m/s, 10 = 1.0 kph, 15 = 1.5 s, 50 = 5.0 s.
+    {"GpsBadgeEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"GpsBadgeSpeedAccMax", {PERSISTENT | BACKUP, INT, "15"}},
+    {"GpsBadgeMatchTol", {PERSISTENT | BACKUP, INT, "10"}},
+    {"GpsBadgeDebounce", {PERSISTENT | BACKUP, INT, "15"}},
+    {"GpsBadgeGpsHold", {PERSISTENT | BACKUP, INT, "50"}},
 
     // MADS params
     {"Mads", {PERSISTENT | BACKUP, BOOL, "1"}},
@@ -285,10 +292,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // mapd
     {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},
     {"Mapd_ClearCache", {CLEAR_ON_MANAGER_START, BOOL}},
+    {"MapdLastPosition", {PERSISTENT, STRING}},  // last position with any GPS fix (fused or plain), JSON lat/lon; centers "Around Me" downloads
     {"MapdVersion", {PERSISTENT, STRING}},
     {"MapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT, "0.0"}},
     {"NextMapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
+    {"OsmAreaDownloading", {CLEAR_ON_MANAGER_START, BOOL}},  // an "Around My Location" map download is running
+    {"OsmAreaMode", {PERSISTENT | BACKUP, INT, "0"}},  // 0 = download by country/state, 1 = around my location
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},  // mapd database update happens with device ON, reset on boot
     {"OSMDownloadBounds", {PERSISTENT, STRING}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
@@ -298,6 +308,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmLocationName", {PERSISTENT, STRING}},
     {"OsmLocationTitle", {PERSISTENT, STRING}},
     {"OsmLocationUrl", {PERSISTENT, STRING}},
+    {"OsmRadiusKm", {PERSISTENT | BACKUP, INT, "250"}},  // radius for "Around My Location", always stored in km
     {"OsmStateName", {PERSISTENT, STRING, "All"}},
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
@@ -312,6 +323,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RivianCruiseButtonOffset", {PERSISTENT | BACKUP, INT, "0"}},
     {"RivianEnhancedMads", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianEnableAngleSteering",       {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RivianAngleSteerMinSpeed",        {PERSISTENT | BACKUP, INT,  "0"}},
@@ -331,6 +343,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Legacy (Chill) Speed Control
     {"LegacySpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},
+
+    // Live-learning cruise speed correction
+    {"SPLiveSpeedCorrectionEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"SPCruiseSpeedOffset",          {PERSISTENT | BACKUP, INT,  "0"}},
 
     // Smart Cruise Control
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},

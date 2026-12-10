@@ -38,7 +38,8 @@ class CarStateExt:
     # lazy openpilot import: opendbc must stay importable standalone (safety test suite)
     from openpilot.common.params import Params
 
-    self._resume_enabled: bool = Params().get_bool("RivianResumeEnabled")
+    params = Params()
+    self._resume_enabled: bool = params.get_bool("RivianResumeEnabled")
     self.last_active_set_speed: float | None = None
     self._prev_cruise_enabled: bool = False
     self._resume_eligible: bool = False
@@ -46,6 +47,38 @@ class CarStateExt:
     self._prev_stalk_down2: bool = False
     self._prev_stalk_down: bool = False
     self._frames_since_acc_on: int = 0
+
+    # A short press acts on release, so holding the button no longer also nudges the speed by one.
+    self._increase_long_pressed: bool = False
+    self._decrease_long_pressed: bool = False
+    # Shifts the grid a long press snaps to, so it can land on the numbers the driver actually wants.
+    self.cruise_button_offset = max(0, min(6, params.get("RivianCruiseButtonOffset", return_default=True)))
+
+    # What the driver actually sees on the speedometer, mirrored from speed_renderer.py, so the set
+    # speed can be snapped to that number rather than to the dash cluster's own.
+    self._params = params
+    self._speed_pref_counter = 0
+    # the comma 4 speedometer always shows the cluster speed, whatever Always Display True Speed says
+    try:
+      from openpilot.common.hardware import HARDWARE
+      self._shows_true_speed_setting = HARDWARE.get_device_type() != "mici"
+    except ImportError:  # opendbc on its own (its test suite): no device to ask
+      self._shows_true_speed_setting = True
+    self._refresh_speed_prefs()
+
+  def _refresh_speed_prefs(self) -> None:
+    self._true_v_ego_ui = self._shows_true_speed_setting and self._params.get_bool("TrueVEgoUI")
+    self._live_speed_correction = self._params.get_bool("SPLiveSpeedCorrectionEnabled")
+    raw_spd = self._params.get("SPCruiseSpeedOffset", return_default=True)
+    self.cruise_speed_offset_ms = max(-5, min(5, raw_spd)) * CV.KPH_TO_MS
+
+  def _display_reference_speed(self, ret: structs.CarState) -> float:
+    # The number on the speedometer (see speed_renderer.py), which is what the driver is aiming at.
+    if not self._true_v_ego_ui:
+      return ret.vEgoCluster
+    if self._live_speed_correction:
+      return max(0.0, ret.vEgo - self.cruise_speed_offset_ms)
+    return ret.vEgo
 
   def update_stalk_controls(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> list:
     cp = can_parsers[Bus.pt]
@@ -103,6 +136,12 @@ class CarStateExt:
       self.increase_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_RightClick"] == 2
       self.decrease_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_LeftClick"] == 2
 
+      # pick up a display preference changed while parked without needing a new drive
+      self._speed_pref_counter += 1
+      if self._speed_pref_counter >= 100:  # ~1 s at the 100 Hz car loop
+        self._speed_pref_counter = 0
+        self._refresh_speed_prefs()
+
       self.increase_counter = self.increase_counter + 1 if self.increase_button else 0
       self.decrease_counter = self.decrease_counter + 1 if self.decrease_button else 0
 
@@ -111,17 +150,25 @@ class CarStateExt:
       long_press_step = 10.0 if metric else 5.0
       set_speed_converted = self.set_speed * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)
 
+      offset = self.cruise_button_offset
       if self.increase_button:
         if self.increase_counter % 66 == 0:
-          self.set_speed = (int(math.ceil((set_speed_converted + 1) / long_press_step)) * long_press_step) * conversion
-        elif not prev_increase_button:
+          self._increase_long_pressed = True
+          self.set_speed = (int(math.ceil((set_speed_converted + 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
+      elif prev_increase_button:
+        # trailing edge: a press that never became a long press is the single-step press
+        if not self._increase_long_pressed:
           self.set_speed += conversion
+        self._increase_long_pressed = False
 
       if self.decrease_button:
         if self.decrease_counter % 66 == 0:
-          self.set_speed = (int(math.floor((set_speed_converted - 1) / long_press_step)) * long_press_step) * conversion
-        elif not prev_decrease_button:
+          self._decrease_long_pressed = True
+          self.set_speed = (int(math.floor((set_speed_converted - 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
+      elif prev_decrease_button:
+        if not self._decrease_long_pressed:
           self.set_speed -= conversion
+        self._decrease_long_pressed = False
 
       # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2
       vdm_request = int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"])
@@ -153,11 +200,11 @@ class CarStateExt:
           self._resume_eligible = True
 
       if not ret.cruiseState.enabled:
-        self.set_speed = ret.vEgoCluster
+        self.set_speed = self._display_reference_speed(ret)
 
       if stalk_down and not self._prev_stalk_down and not self._resume_eligible:
         # Mimic Rivian ACC: tapping stalk down snaps set speed to current speed (never decreases)
-        self.set_speed = max(self.set_speed, ret.vEgoCluster)
+        self.set_speed = max(self.set_speed, self._display_reference_speed(ret))
 
       self._prev_cruise_enabled = ret.cruiseState.enabled
       self._prev_stalk_down2 = stalk_down2

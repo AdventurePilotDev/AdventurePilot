@@ -6,10 +6,12 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import json
+import time
 import platform
 import os
 import glob
 import shutil
+import threading
 from datetime import datetime
 
 from openpilot.common.params import Params
@@ -18,8 +20,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
-from openpilot.sunnypilot.mapd import MAPD_PATH
+from openpilot.sunnypilot.mapd import AREA_MODE_AROUND, MAPD_PATH
 from openpilot.sunnypilot.mapd.mapd_installer import VERSION, update_installed_version
+from openpilot.sunnypilot.mapd.tile_download import download_tiles, last_known_position, tiles_around
 
 # PFEIFER - MAPD {{
 params = Params()
@@ -110,8 +113,77 @@ def filter_nations_and_states(nations: list[str], states: list[str] | None = Non
   return nations, states or []
 
 
-def update_osm_db() -> None:
-  if params.get_bool("OsmDbUpdatesCheck"):
+class AreaDownloader:
+  """Downloads the map tiles within OsmRadiusKm of the last known position, and replaces the maps on the device with
+  them only if every tile arrives. Runs in its own thread so the live map data keeps flowing while it downloads."""
+  def __init__(self, root: str | None = None):
+    self._root = root or Paths.mapd_root()
+    self._thread: threading.Thread | None = None
+
+  @property
+  def busy(self) -> bool:
+    return self._thread is not None and self._thread.is_alive()
+
+  def start(self) -> bool:
+    if self.busy:
+      return False
+    position = last_known_position(params)
+    if position is None:
+      cloudlog.warning("mapd: no saved position, can't download maps around it")
+      return False
+    radius_km = params.get("OsmRadiusKm", return_default=True)
+    tiles = tiles_around(position.latitude, position.longitude, radius_km)
+    params.put_bool("OsmAreaDownloading", True, block=True)
+    self._thread = threading.Thread(target=self._run, args=(tiles,), daemon=True)
+    self._thread.start()
+    return True
+
+  @staticmethod
+  def _write_progress(done: int, failed: int, total: int) -> None:
+    # same shape mapd writes, so the settings screen's progress bar works unchanged
+    params.put("OSMDownloadProgress", {"total_files": total, "downloaded_files": done, "failed_files": failed,
+                                       "locations_to_download": ["AROUND"], "location_details": {}}, block=True)
+
+  def _run(self, tiles) -> None:
+    try:
+      cloudlog.info(f"mapd: downloading {len(tiles)} map tiles around the last position")
+      done, failed = download_tiles(tiles, self._root, self._write_progress)
+      if failed or not done:
+        # the old maps are untouched, and the date still says when they were downloaded
+        cloudlog.warning(f"mapd: area download stopped after {done} of {len(tiles)} tiles, kept the maps already on the device")
+        return
+      params.put("OsmDownloadedDate", str(datetime.now().timestamp()), block=True)
+      params.put_bool("OsmLocal", True, block=True)
+      cloudlog.info(f"mapd: area download finished, {done} tiles, old maps replaced")
+    except Exception:
+      cloudlog.exception("mapd: area download failed")
+    finally:
+      params.put_bool("OsmAreaDownloading", False, block=True)
+
+
+class PositionSaver:
+  """Saves the car's position about once a minute while there is a GPS fix, fused or plain, so "Around Me" can be
+  centered on it later while parked."""
+  INTERVAL = 60.0
+
+  def __init__(self):
+    self._last_save = -self.INTERVAL
+
+  def update(self, live_map, now: float) -> None:
+    if not live_map.localizer_valid or live_map.last_position is None or now - self._last_save < self.INTERVAL:
+      return
+    position = live_map.last_position
+    params.put("MapdLastPosition", json.dumps({"latitude": position.latitude, "longitude": position.longitude}), block=True)
+    self._last_save = now
+
+
+def update_osm_db(area_downloader: AreaDownloader | None = None) -> None:
+  if params.get_bool("OsmDbUpdatesCheck") and params.get("OsmAreaMode", return_default=True) == AREA_MODE_AROUND:
+    params.put_bool("OsmDbUpdatesCheck", False, block=True)
+    cleanup_old_osm_data(get_files_for_cleanup())
+    if area_downloader is not None:
+      area_downloader.start()
+  elif params.get_bool("OsmDbUpdatesCheck"):
     cleanup_old_osm_data(get_files_for_cleanup())
     country = params.get("OsmLocationName", return_default=True)
     state = params.get("OsmStateName", return_default=True)
@@ -132,6 +204,8 @@ def main_thread():
 
   rk = Ratekeeper(1, print_delay_threshold=None)
   live_map_sp = OsmMapData()
+  area_downloader = AreaDownloader()
+  position_saver = PositionSaver()
 
   # Create folder needed for OSM
   try:
@@ -149,8 +223,9 @@ def main_thread():
       clear_downloaded_maps()
       params.remove("Mapd_ClearCache")
 
-    update_osm_db()
+    update_osm_db(area_downloader)
     live_map_sp.tick()
+    position_saver.update(live_map_sp, time.monotonic())
     rk.keep_time()
 
 
