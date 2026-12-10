@@ -40,6 +40,10 @@ class ToggleActionSP(ToggleAction):
     ToggleAction.__init__(self, initial_state, width, enabled, callback)
     self.toggle = ToggleSP(initial_state=initial_state, callback=callback, param=param)
 
+  def show_event(self):
+    super().show_event()
+    self.toggle.show_event()  # the switch is drawn inline, not registered as a child, so pass it on
+
 
 class ButtonSP(Button):
   def _update_state(self):
@@ -181,6 +185,12 @@ class MultipleButtonActionSP(MultipleButtonAction):
 
       rl.draw_text_ex(self._font, text, rl.Vector2(text_x, text_y), 40, 0, current_text_color)
 
+  def show_event(self):
+    if self.param_key:
+      self.selected_button = int(self.params.get(self.param_key, return_default=True))
+      self._anim_x = None
+    super().show_event()
+
   def _handle_mouse_release(self, mouse_pos: MousePos):
     # Override parent method to check individual button enabled state
     if not self.enabled:
@@ -216,6 +226,13 @@ class ListItemSP(ListItem):
     self._right_value_source: str | Callable[[], str] | None = None
     self._right_value_font = gui_app.font(FontWeight.NORMAL)
     self._right_value_color: rl.Color = style.ITEM_TEXT_VALUE_COLOR
+
+  def show_event(self):
+    super().show_event()
+    # the action (switch, multi-button, ...) is drawn inline, not registered as a child, so the show event
+    # would stop here and a reopened page would keep showing a value changed meanwhile (e.g. from Sunnylink)
+    if self.action_item is not None:
+      self.action_item.show_event()
 
   def set_title(self, title: str | Callable[[], str] = ""):
     self._title = title

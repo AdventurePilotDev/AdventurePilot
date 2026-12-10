@@ -66,3 +66,29 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
     assert sunnylinkd.params.get("ParamsVersion") == 1
     sunnylinkd.saveParams({"SpeedLimitOffset": "6"})
     assert sunnylinkd.params.get("ParamsVersion") == 2
+
+  def _set_onroad(self, onroad):
+    sunnylinkd.params.put_bool("IsOffroad", not onroad, block=True)
+
+  def test_saveParams_parked_only_refused_while_driving(self):
+    self._set_onroad(True)
+    sunnylinkd.saveParams({"Mads": "1", "SpeedLimitOffset": "5"})
+    assert [p[0] for p in self.saved_params] == ["SpeedLimitOffset"]
+
+  def test_saveParams_parked_only_allowed_while_parked(self):
+    self._set_onroad(False)
+    sunnylinkd.saveParams({"Mads": "1"})
+    assert [p[0] for p in self.saved_params] == ["Mads"]
+
+  def test_saveParams_no_version_bump_when_everything_was_refused(self):
+    self._set_onroad(True)
+    sunnylinkd.params.remove("ParamsVersion")
+    sunnylinkd.saveParams({"Mads": "1"})
+    assert sunnylinkd.params.get("ParamsVersion") is None
+
+  def test_parked_only_list_comes_from_the_schema(self):
+    # a sample from several pages, including a vehicle (brand) setting
+    for key in ("Mads", "SPStopDistance", "RivianResumeEnabled", "CustomAccIncrementsEnabled"):
+      assert key in sunnylinkd.OFFROAD_ONLY_PARAMS, key
+    # changeable while driving when live torque override is on, so not parked-only
+    assert "TorqueParamsOverrideLatAccelFactor" not in sunnylinkd.OFFROAD_ONLY_PARAMS
