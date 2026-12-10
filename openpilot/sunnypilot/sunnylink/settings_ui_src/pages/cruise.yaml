@@ -84,6 +84,33 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: SPLiveSpeedCorrectionEnabled
+    widget: toggle
+    title: Live Learning Speed Correction
+    description: >-
+      Let the car learn how far its wheel speed drifts from GPS, and aim the cruise set speed
+      at the GPS figure. Also corrects the Always Display True Speed readout.
+      Takes effect after changing from OffRoad to OnRoad.
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+  - key: SPCruiseSpeedOffset
+    widget: option
+    title: Speed Correction Offset
+    description: >-
+      How far the wheel speed reads above GPS, in whole km/h (1 km/h is about 0.6 mph), learned
+      while cruising. Positive means the wheels read high. Usually 0 on standard tires. Set it by
+      hand if you already know your tire bias. Takes effect after changing from OffRoad to OnRoad.
+    min: -5
+    max: 5
+    step: 1
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - type: param
+      key: SPLiveSpeedCorrectionEnabled
+      equals: true
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)
