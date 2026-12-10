@@ -47,6 +47,8 @@ def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, *
   cs._resume_acc_counter = 0
   cs._prev_stalk_down2 = cs._prev_stalk_down = False
   cs._frames_since_acc_on = 0
+  cs._increase_long_pressed = cs._decrease_long_pressed = False
+  cs.cruise_button_offset = params.pop("button_offset", 0)
   cs._params = FakeParams(TrueVEgoUI=true_speed, SPLiveSpeedCorrectionEnabled=live_correction,
                           SPCruiseSpeedOffset=offset_kph, **params)
   cs._speed_pref_counter = 0
@@ -114,3 +116,76 @@ class TestSetSpeedSnap:
     for _ in range(100):
       _frame(cs, v_ego=25.0, v_cluster=26.0, cruise=False)
     assert cs.set_speed == pytest.approx(25.0)
+
+
+def _press(cs, frames, inc=True, **kwargs):
+  # hold a button for this many 100 Hz frames, then let go; returns the set speed while held and after release
+  for _ in range(frames):
+    _frame(cs, inc=inc, dec=not inc, **kwargs)
+  held = cs.set_speed
+  _frame(cs, **kwargs)
+  return held, cs.set_speed
+
+
+class TestShortPressOnRelease:
+  # imperial cluster: one step is 1 mph, a long press lands on a multiple of 5 mph
+  def test_short_press_steps_once_on_release(self):
+    cs = _make()
+    cs.set_speed = 60 * CV.MPH_TO_MS
+    held, after = _press(cs, 20)
+    assert held == pytest.approx(60 * CV.MPH_TO_MS)  # nothing yet while the button is down
+    assert after == pytest.approx(61 * CV.MPH_TO_MS)
+
+  def test_short_press_down(self):
+    cs = _make()
+    cs.set_speed = 60 * CV.MPH_TO_MS
+    assert _press(cs, 20, inc=False)[1] == pytest.approx(59 * CV.MPH_TO_MS)
+
+  def test_long_press_does_not_add_the_single_step(self):
+    cs = _make()
+    cs.set_speed = 61 * CV.MPH_TO_MS
+    held, after = _press(cs, 70)
+    assert held == pytest.approx(65 * CV.MPH_TO_MS)
+    assert after == pytest.approx(65 * CV.MPH_TO_MS)  # used to end on 66
+
+  def test_long_press_down_does_not_take_the_single_step(self):
+    cs = _make()
+    cs.set_speed = 64 * CV.MPH_TO_MS
+    assert _press(cs, 70, inc=False)[1] == pytest.approx(60 * CV.MPH_TO_MS)
+
+  def test_metric_steps(self):
+    cs = _make()
+    cs.set_speed = 100 * CV.KPH_TO_MS
+    assert _press(cs, 20, metric=True)[1] == pytest.approx(101 * CV.KPH_TO_MS)
+    assert _press(cs, 70, metric=True)[1] == pytest.approx(110 * CV.KPH_TO_MS)
+
+  def test_two_quick_presses_step_twice(self):
+    cs = _make()
+    cs.set_speed = 60 * CV.MPH_TO_MS
+    _press(cs, 10)
+    assert _press(cs, 10)[1] == pytest.approx(62 * CV.MPH_TO_MS)
+
+
+class TestCruiseButtonOffset:
+  @pytest.mark.parametrize("start, offset, up, down", [
+    (31, 3, 33, 28),  # offset 3: long presses land on 28, 33, 38 ...
+    (33, 3, 38, 28),
+    (60, 0, 65, 55),  # 0 keeps the plain multiples of 5
+    (60, 4, 64, 59),
+  ])
+  def test_long_press_lands_on_the_shifted_grid_mph(self, start, offset, up, down):
+    cs = _make(button_offset=offset)
+    cs.set_speed = start * CV.MPH_TO_MS
+    assert _press(cs, 70)[1] == pytest.approx(up * CV.MPH_TO_MS)
+    cs.set_speed = start * CV.MPH_TO_MS
+    assert _press(cs, 70, inc=False)[1] == pytest.approx(down * CV.MPH_TO_MS)
+
+  def test_metric_grid(self):
+    cs = _make(button_offset=6)
+    cs.set_speed = 100 * CV.KPH_TO_MS
+    assert _press(cs, 70, metric=True)[1] == pytest.approx(106 * CV.KPH_TO_MS)
+
+  def test_short_press_is_unaffected(self):
+    cs = _make(button_offset=3)
+    cs.set_speed = 60 * CV.MPH_TO_MS
+    assert _press(cs, 20)[1] == pytest.approx(61 * CV.MPH_TO_MS)

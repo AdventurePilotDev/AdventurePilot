@@ -37,6 +37,12 @@ def _stop_distance_label(v: int) -> str:
   return f"{v / 10:.1f}m"
 
 
+def _rivian_button_offset_label(v: int) -> str:
+  if v == 0:
+    return tr("Default")
+  return str(v)
+
+
 def _cruise_speed_offset_label(v: int) -> str:
   # the offset is learned and stored in whole km/h; on an imperial car show the mph it amounts to as well
   if v == 0:
@@ -161,6 +167,16 @@ class CruiseLayout(Widget):
       label_callback=_cruise_speed_offset_label,
       inline=True)
 
+    self.rivian_button_offset = option_item_sp(
+      title=tr("Rivian: Cruise Button Offset"),
+      description="",
+      param="RivianCruiseButtonOffset",
+      min_value=0,
+      max_value=6,
+      value_change_step=1,
+      label_callback=_rivian_button_offset_label,
+      inline=True)
+
     self.sla_settings_button = simple_button_item_sp(
       button_text=lambda: tr("Speed Limit"),
       button_width=800,
@@ -188,6 +204,7 @@ class CruiseLayout(Widget):
       self.live_speed_correction_toggle,
       self.cruise_speed_offset,
       self.rivian_resume_toggle,
+      self.rivian_button_offset,
       self.sla_settings_button,
     ]
     return items
@@ -293,14 +310,28 @@ class CruiseLayout(Widget):
 
       is_rivian_long = ui_state.CP.brand == "rivian" and has_long
       self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
+      self.rivian_button_offset.set_visible(is_rivian_long)
+      self.rivian_button_offset.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
       if not is_rivian_long and car_recognized:
         ui_state.params.remove("RivianResumeEnabled")
+        ui_state.params.remove("RivianCruiseButtonOffset")
+
+      step_text = "10 km/h" if ui_state.is_metric else "5 mph"
+      range_text = "1 to 6" if ui_state.is_metric else "1 to 4"
+      new_btn_desc = tr("Shifts the grid a long press of the speed button snaps to. " +
+                        f"The set speed lands on multiples of {step_text} plus this offset. " +
+                        f"0 leaves it on plain multiples of {step_text}. Useful range: {range_text}. " +
+                        "Takes effect after changing from OffRoad to OnRoad.")
+      if self.rivian_button_offset.description != new_btn_desc:
+        self.rivian_button_offset.set_description(new_btn_desc)
 
     else:
       has_icbm = has_long = False
       self.icbm_toggle.action_item.set_enabled(False)
       self.icbm_toggle.set_description(tr(ONROAD_ONLY_DESCRIPTION))
       self.rivian_resume_toggle.action_item.set_enabled(False)
+      self.rivian_button_offset.set_visible(False)
+      self.rivian_button_offset.action_item.set_enabled(False)
       self.following_time_offset.action_item.set_enabled(False)
       self.model_controls_speed_toggle.action_item.set_enabled(False)
       self.stop_distance_option.action_item.set_enabled(False)
