@@ -164,7 +164,7 @@ class OSMLayout(Widget):
   def _update_db(self):
     if self._around_mode():
       distance = radius_label(self._radius_control.current_value, ui_state.is_metric)
-      msg = tr("This deletes the maps on the device and downloads the maps within {} of where the car last had GPS ({}). It might take a while to complete.").format(distance, self._estimate_text)  # noqa: E501
+      msg = tr("This downloads the maps within {} of where the car last had GPS ({}) and replaces the maps on the device once all of it has arrived. If the download fails, the old maps are kept. It might take a while to complete.").format(distance, self._estimate_text)  # noqa: E501
     else:
       msg = tr("This will start the download process and it might take a while to complete.")
     self._show_confirm(msg, tr("Start Download"), lambda: ui_state.params.put_bool("OsmDbUpdatesCheck", True))

@@ -10,7 +10,7 @@ import requests
 
 from openpilot.common.params import Params
 from openpilot.sunnypilot.mapd import AREA_MODE_AROUND, AREA_MODE_COUNTRY, tile_download
-from openpilot.sunnypilot.mapd.tile_download import TILE_DEGREES, delete_offline_maps, download_tiles, last_known_position, tiles_around
+from openpilot.sunnypilot.mapd.tile_download import TILE_DEGREES, download_tiles, last_known_position, tiles_around
 from openpilot.sunnypilot.navd.helpers import Coordinate
 
 TORONTO = (43.65, -79.38)
@@ -83,15 +83,59 @@ def fake_server(mocker):
   return tiles
 
 
+def _old_maps(root):
+  (root / "offline/40/-80").mkdir(parents=True)
+  (root / "offline/40/-80/old").write_bytes(b"old road data")
+
+
 class TestDownloadTiles:
-  def test_unpacks_into_offline_and_reports_progress(self, tmp_path, fake_server):
+  def test_all_tiles_replace_the_old_maps(self, tmp_path, fake_server):
+    _old_maps(tmp_path)
     progress = []
-    done, failed = download_tiles([(42, -80), (44, -80), (46, -80)], str(tmp_path), lambda *p: progress.append(p))
-    assert (done, failed) == (2, 1)  # (46, -80) is not on the fake server
+    done, failed = download_tiles([(42, -80), (44, -80)], str(tmp_path), lambda *p: progress.append(p))
+    assert (done, failed) == (2, 0)
     assert (tmp_path / "offline/42/-80/a").read_bytes() == b"road data"
     assert (tmp_path / "offline/44/-80/b").read_bytes() == b"more road data"
-    assert progress == [(0, 0, 3), (1, 0, 3), (2, 0, 3), (2, 1, 3)]
-    assert not (tmp_path / "tmp_area").exists()
+    assert not (tmp_path / "offline/40/-80").exists()  # replaced, not merged
+    assert progress == [(0, 0, 2), (1, 0, 2), (2, 0, 2)]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["offline"]  # no staging or old folder left behind
+
+  def test_a_failed_tile_keeps_the_old_maps(self, tmp_path, fake_server):
+    # no signal, or the server fails, part way through: the maps on the device must not be lost or left with gaps
+    _old_maps(tmp_path)
+    progress = []
+    done, failed = download_tiles([(42, -80), (46, -80), (44, -80)], str(tmp_path), lambda *p: progress.append(p))
+    assert (done, failed) == (1, 1)  # (46, -80) is not on the fake server, and the download stops there
+    assert progress == [(0, 0, 3), (1, 0, 3), (1, 1, 3)]
+    assert tile_download.requests.get.call_count == 2 + 2  # (42, -80) once, (46, -80) three tries, (44, -80) never
+    assert (tmp_path / "offline/40/-80/old").read_bytes() == b"old road data"
+    assert not (tmp_path / "offline/42/-80").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["offline"]
+
+  def test_a_failed_first_download_leaves_no_maps_folder(self, tmp_path, fake_server):
+    assert download_tiles([(46, -80)], str(tmp_path)) == (0, 1)
+    assert list(tmp_path.iterdir()) == []
+
+  def test_old_maps_kept_if_the_swap_fails(self, tmp_path, fake_server, mocker):
+    _old_maps(tmp_path)
+    real_rename = tile_download.os.rename
+    def rename(src, dst):
+      if src.endswith("area_staging/offline"):
+        raise OSError("disk full")
+      real_rename(src, dst)
+    mocker.patch.object(tile_download.os, "rename", side_effect=rename)
+    with pytest.raises(OSError):
+      download_tiles([(42, -80)], str(tmp_path))
+    assert (tmp_path / "offline/40/-80/old").read_bytes() == b"old road data"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["offline"]
+
+  def test_interrupted_swap_is_undone_on_the_next_download(self, tmp_path, fake_server):
+    # power lost between the two renames: the old maps sit in offline_old and offline is missing
+    (tmp_path / "offline_old/40/-80").mkdir(parents=True)
+    (tmp_path / "offline_old/40/-80/old").write_bytes(b"old road data")
+    download_tiles([(46, -80)], str(tmp_path))  # fails, so only the recovery runs
+    assert (tmp_path / "offline/40/-80/old").read_bytes() == b"old road data"
+    assert not (tmp_path / "offline_old").exists()
 
   def test_nothing_written_outside_the_map_folder(self, tmp_path, fake_server):
     root = tmp_path / "osm"
@@ -99,13 +143,6 @@ class TestDownloadTiles:
     download_tiles([(42, -80)], str(root))
     assert not (tmp_path / "escape").exists() and not (tmp_path / "escape2").exists()
     assert not (root / "escape").exists()
-
-  def test_delete_offline_maps(self, tmp_path):
-    (tmp_path / "offline/42/-80").mkdir(parents=True)
-    (tmp_path / "offline/42/-80/a").write_bytes(b"x")
-    (tmp_path / "db").mkdir()
-    delete_offline_maps(str(tmp_path))
-    assert not (tmp_path / "offline").exists() and (tmp_path / "db").exists()
 
 
 class TestMapdManagerAreaDownload:
@@ -118,14 +155,14 @@ class TestMapdManagerAreaDownload:
     mocker.patch.object(mapd_manager, "params", self.params)
     mocker.patch.object(mapd_manager, "mem_params", self.params)
     for key in ("OsmAreaMode", "OsmRadiusKm", "OsmDbUpdatesCheck", "OsmAreaDownloading", "OSMDownloadProgress", "OsmLocal",
-                "LastGPSPositionFused", "MapdLastPosition"):
+                "OsmDownloadedDate", "LastGPSPositionFused", "MapdLastPosition"):
       self.params.remove(key)
     mapd_manager.mem_params.remove("OSMDownloadLocations")
     mocker.patch.object(mapd_manager, "cleanup_old_osm_data")
     self.root = tmp_path
     yield
-    for key in ("OsmAreaMode", "OsmRadiusKm", "OsmDbUpdatesCheck", "OsmAreaDownloading", "OsmLocal", "LastGPSPositionFused",
-                "MapdLastPosition"):
+    for key in ("OsmAreaMode", "OsmRadiusKm", "OsmDbUpdatesCheck", "OsmAreaDownloading", "OsmLocal", "OsmDownloadedDate",
+                "LastGPSPositionFused", "MapdLastPosition"):
       self.params.remove(key)
 
   def _request_update(self, mode: int, position=TORONTO):
@@ -136,7 +173,6 @@ class TestMapdManagerAreaDownload:
 
   def test_around_mode_downloads_tiles_around_last_position(self, mocker):
     download = mocker.patch.object(self.mm, "download_tiles", return_value=(3, 0))
-    (self.root / "offline").mkdir()
     self.params.put("OsmRadiusKm", 100, block=True)
     self._request_update(AREA_MODE_AROUND)
 
@@ -146,11 +182,34 @@ class TestMapdManagerAreaDownload:
 
     tiles = download.call_args.args[0]
     assert tiles == tiles_around(*TORONTO, 100)
-    assert not (self.root / "offline").exists()  # old maps replaced
+    assert self.params.get("OsmDownloadedDate")
     assert not self.params.get_bool("OsmDbUpdatesCheck")
     assert not self.params.get_bool("OsmAreaDownloading")
     assert self.params.get_bool("OsmLocal")
     assert not self.mm.mem_params.get("OSMDownloadLocations")  # mapd's country download was not asked for
+
+  def test_failed_download_keeps_date_and_maps_flag(self, mocker):
+    # the date must keep saying when the maps on the device were downloaded, not when a download last failed
+    mocker.patch.object(self.mm, "download_tiles", return_value=(2, 1))
+    self.params.put("OsmDownloadedDate", "1700000000.0", block=True)
+    self.params.put_bool("OsmLocal", True, block=True)
+    self._request_update(AREA_MODE_AROUND)
+    downloader = self.mm.AreaDownloader(str(self.root))
+    self.mm.update_osm_db(downloader)
+    downloader._thread.join(5)
+    assert self.params.get("OsmDownloadedDate") == "1700000000.0"
+    assert self.params.get_bool("OsmLocal")
+    assert not self.params.get_bool("OsmAreaDownloading")
+
+  def test_old_maps_not_deleted_before_download(self, mocker):
+    (self.root / "offline").mkdir()
+    seen = []
+    mocker.patch.object(self.mm, "download_tiles", side_effect=lambda *a: seen.append((self.root / "offline").exists()) or (1, 0))
+    self._request_update(AREA_MODE_AROUND)
+    downloader = self.mm.AreaDownloader(str(self.root))
+    self.mm.update_osm_db(downloader)
+    downloader._thread.join(5)
+    assert seen == [True]
 
   def test_progress_has_the_shape_the_settings_screen_reads(self):
     self.mm.AreaDownloader._write_progress(2, 1, 5)

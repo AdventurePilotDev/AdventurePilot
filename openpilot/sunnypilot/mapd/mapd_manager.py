@@ -22,7 +22,7 @@ from openpilot.sunnypilot.mapd.live_map_data.osm_map_data import OsmMapData
 from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd import AREA_MODE_AROUND, MAPD_PATH
 from openpilot.sunnypilot.mapd.mapd_installer import VERSION, update_installed_version
-from openpilot.sunnypilot.mapd.tile_download import delete_offline_maps, download_tiles, last_known_position, tiles_around
+from openpilot.sunnypilot.mapd.tile_download import download_tiles, last_known_position, tiles_around
 
 # PFEIFER - MAPD {{
 params = Params()
@@ -114,8 +114,8 @@ def filter_nations_and_states(nations: list[str], states: list[str] | None = Non
 
 
 class AreaDownloader:
-  """Downloads the map tiles within OsmRadiusKm of the last known position, replacing the maps on the device.
-  Runs in its own thread so the live map data keeps flowing while it downloads."""
+  """Downloads the map tiles within OsmRadiusKm of the last known position, and replaces the maps on the device with
+  them only if every tile arrives. Runs in its own thread so the live map data keeps flowing while it downloads."""
   def __init__(self, root: str | None = None):
     self._root = root or Paths.mapd_root()
     self._thread: threading.Thread | None = None
@@ -146,12 +146,15 @@ class AreaDownloader:
 
   def _run(self, tiles) -> None:
     try:
-      cloudlog.info(f"mapd: downloading {len(tiles)} map tiles around the last position, replacing the old maps")
-      delete_offline_maps(self._root)
+      cloudlog.info(f"mapd: downloading {len(tiles)} map tiles around the last position")
       done, failed = download_tiles(tiles, self._root, self._write_progress)
+      if failed or not done:
+        # the old maps are untouched, and the date still says when they were downloaded
+        cloudlog.warning(f"mapd: area download stopped after {done} of {len(tiles)} tiles, kept the maps already on the device")
+        return
       params.put("OsmDownloadedDate", str(datetime.now().timestamp()), block=True)
-      params.put_bool("OsmLocal", done > 0, block=True)
-      cloudlog.info(f"mapd: area download finished, {done} tiles, {failed} failed")
+      params.put_bool("OsmLocal", True, block=True)
+      cloudlog.info(f"mapd: area download finished, {done} tiles, old maps replaced")
     except Exception:
       cloudlog.exception("mapd: area download failed")
     finally:

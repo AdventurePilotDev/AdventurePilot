@@ -135,10 +135,13 @@ def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
   return members
 
 
-def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0) -> bool:
-  tmp_dir = os.path.join(root, "tmp_area")
-  os.makedirs(tmp_dir, exist_ok=True)
-  tmp_file = os.path.join(tmp_dir, f"{tile[0]}_{tile[1]}.tar.gz")
+# Beside the live maps (<root>/offline) and on the same disk, so the finished download can be swapped in by renaming
+STAGING_DIR = "area_staging"
+OLD_DIR = "offline_old"
+
+
+def _download_one(tile: Tile, dest: str, retries: int = 3, timeout: float = 60.0) -> bool:
+  tmp_file = os.path.join(dest, f"{tile[0]}_{tile[1]}.tar.gz")
   try:
     for attempt in range(retries):
       try:
@@ -148,7 +151,7 @@ def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0
             for chunk in resp.iter_content(chunk_size=1 << 20):
               f.write(chunk)
         with tarfile.open(tmp_file, "r:gz") as tar:
-          tar.extractall(root, members=_safe_members(tar), filter="data")
+          tar.extractall(dest, members=_safe_members(tar), filter="data")
         return True
       except (requests.RequestException, tarfile.TarError, OSError):
         if attempt < retries - 1:
@@ -159,23 +162,57 @@ def _download_one(tile: Tile, root: str, retries: int = 3, timeout: float = 60.0
       os.remove(tmp_file)
 
 
-def delete_offline_maps(root: str) -> None:
-  shutil.rmtree(os.path.join(root, "offline"), ignore_errors=True)
+def _recover_interrupted_swap(root: str) -> None:
+  """If a swap was cut off between its two renames (power lost), the old maps are still in OLD_DIR: put them back."""
+  live, old = os.path.join(root, "offline"), os.path.join(root, OLD_DIR)
+  if os.path.isdir(old) and not os.path.exists(live):
+    os.rename(old, live)
+
+
+def _swap_in(staging: str, root: str) -> None:
+  """Replace <root>/offline with the staged maps. Two renames on one disk, so mapd never sees a half-filled folder."""
+  new, live, old = os.path.join(staging, "offline"), os.path.join(root, "offline"), os.path.join(root, OLD_DIR)
+  if not os.path.isdir(new):
+    raise OSError("no map data was unpacked")
+  shutil.rmtree(old, ignore_errors=True)
+  had_maps = os.path.exists(live)
+  if had_maps:
+    os.rename(live, old)
+  try:
+    os.rename(new, live)
+  except OSError:
+    if had_maps:
+      os.rename(old, live)
+    raise
+  shutil.rmtree(old, ignore_errors=True)
 
 
 def download_tiles(tiles: list[Tile], root: str, on_progress: Callable[[int, int, int], None] | None = None) -> tuple[int, int]:
-  """Download and unpack the tiles into root. Calls on_progress(done, failed, total) after each tile.
-  Returns (done, failed)."""
+  """Download the tiles and, only once every one has arrived, replace the maps in <root>/offline with them.
+  Tiles are unpacked into a staging folder first. The first tile that still fails after its retries (no signal, a server
+  error) stops the download and leaves the maps already on the device exactly as they were, with no gaps.
+  Calls on_progress(done, failed, total) after each tile. Returns (done, failed); failed is 0 or 1, and when it is 0 the
+  new maps are in place."""
+  _recover_interrupted_swap(root)
+  staging = os.path.join(root, STAGING_DIR)
+  shutil.rmtree(staging, ignore_errors=True)
+  os.makedirs(staging)
   done = failed = 0
   total = len(tiles)
-  if on_progress:
-    on_progress(done, failed, total)
-  for tile in tiles:
-    if _download_one(tile, root):
-      done += 1
-    else:
-      failed += 1
+  try:
     if on_progress:
       on_progress(done, failed, total)
-  shutil.rmtree(os.path.join(root, "tmp_area"), ignore_errors=True)
+    for tile in tiles:
+      if _download_one(tile, staging):
+        done += 1
+      else:
+        failed += 1
+      if on_progress:
+        on_progress(done, failed, total)
+      if failed:
+        break
+    if not failed and done:
+      _swap_in(staging, root)
+  finally:
+    shutil.rmtree(staging, ignore_errors=True)
   return done, failed
