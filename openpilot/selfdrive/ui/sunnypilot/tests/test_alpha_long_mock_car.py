@@ -35,6 +35,8 @@ class FakeParams:
 def _ui(brand, alpha_available):
   ui = UIStateSP.__new__(UIStateSP)
   ui.params = FakeParams(AlphaLongitudinalEnabled=True)
+  ui._prev_lane_centering = False
+  ui._prev_blendful = False
   ui.CP = car.CarParams.new_message(brand=brand, alphaLongitudinalAvailable=alpha_available)
   ui.CP_SP = custom.CarParamsSP.new_message()
   ui.has_longitudinal_control = False
