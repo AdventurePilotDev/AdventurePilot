@@ -234,12 +234,16 @@ class CruiseLayout(Widget):
     if ui_state.CP is not None and ui_state.CP_SP is not None:
       has_icbm = ui_state.has_icbm
       has_long = ui_state.has_longitudinal_control
+      # An unrecognized (mock) car never has openpilot longitudinal or ICBM. Keep the driver's cruise
+      # settings through one, so the real car still has them on the next drive.
+      car_recognized = ui_state.CP.brand != "mock"
 
       if ui_state.CP_SP.intelligentCruiseButtonManagementAvailable and not has_long:
         self.icbm_toggle.action_item.set_enabled(ui_state.is_offroad())
         self.icbm_toggle.set_description(tr(ICBM_DESC))
       else:
-        ui_state.params.remove("IntelligentCruiseButtonManagement")
+        if car_recognized:
+          ui_state.params.remove("IntelligentCruiseButtonManagement")
         self.icbm_toggle.action_item.set_enabled(False)
 
         long_desc = ICMB_UNAVAILABLE
@@ -279,10 +283,11 @@ class CruiseLayout(Widget):
         if self.cruise_speed_offset.description != new_spd_desc:
           self.cruise_speed_offset.set_description(new_spd_desc)
       else:
-        ui_state.params.remove("CustomAccIncrementsEnabled")
-        ui_state.params.remove("SmartCruiseControlVision")
-        ui_state.params.remove("SmartCruiseControlMap")
-        ui_state.params.remove("CurveSpeedControl")
+        if car_recognized:
+          ui_state.params.remove("CustomAccIncrementsEnabled")
+          ui_state.params.remove("SmartCruiseControlVision")
+          ui_state.params.remove("SmartCruiseControlMap")
+          ui_state.params.remove("CurveSpeedControl")
         self.custom_acc_toggle.action_item.set_enabled(False)
         self.scc_v_toggle.action_item.set_enabled(False)
         self.scc_m_toggle.action_item.set_enabled(False)
@@ -295,7 +300,7 @@ class CruiseLayout(Widget):
         self.cruise_speed_offset.set_visible(False)
         self.cruise_speed_offset.action_item.set_enabled(False)
 
-      if not has_long:
+      if not has_long and car_recognized:
         ui_state.params.remove("SPFollowingTimeOffset")
         ui_state.params.remove("LegacySpeedControl")
         ui_state.params.remove("SPStopDistance")
@@ -307,7 +312,7 @@ class CruiseLayout(Widget):
       self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
       self.rivian_button_offset.set_visible(is_rivian_long)
       self.rivian_button_offset.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
-      if not is_rivian_long:
+      if not is_rivian_long and car_recognized:
         ui_state.params.remove("RivianResumeEnabled")
         ui_state.params.remove("RivianCruiseButtonOffset")
 

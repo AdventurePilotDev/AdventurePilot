@@ -23,6 +23,17 @@ MADSState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemSt
 ONROAD_BRIGHTNESS_TIMER_PAUSED = -1
 
 
+def lane_centering_blendful_loser(lane_centering: bool, blendful: bool, prev_lane_centering: bool, prev_blendful: bool) -> str | None:
+  """Lane Centering and Blendful both pull toward lane center, so only one may be on.
+  Returns the param to turn off, or None. The one switched on most recently wins; if neither
+  can be told apart (both already on at start-up), Blendful wins."""
+  if not (lane_centering and blendful):
+    return None
+  if lane_centering and not prev_lane_centering and prev_blendful:
+    return "Blendful"
+  return "LaneCenteringEnabled"
+
+
 class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
@@ -84,6 +95,8 @@ class UIStateSP:
     self.custom_torque_params: bool = False
     self.torque_override_enabled: bool = False
     self._sp_initialized: bool = False
+    self._prev_lane_centering: bool = False
+    self._prev_blendful: bool = False
 
   def update(self) -> None:
     if self.sunnylink_enabled:
@@ -227,9 +240,27 @@ class UIStateSP:
       self._sp_initialized = True
       self.reset_onroad_sleep_timer()
 
+  def _enforce_lane_centering_blendful(self) -> None:
+    lane_centering = self.params.get_bool("LaneCenteringEnabled")
+    blendful = self.params.get_bool("Blendful")
+    loser = lane_centering_blendful_loser(lane_centering, blendful, self._prev_lane_centering, self._prev_blendful)
+    if loser is not None:
+      self.params.put_bool(loser, False, block=True)
+      if loser == "Blendful":
+        blendful = False
+      else:
+        lane_centering = False
+      # let the Sunnylink page know the other toggle changed too
+      # ParamsVersion is an INT param: writing a str raises TypeError, which would kill the params thread
+      self.params.put("ParamsVersion", (self.params.get("ParamsVersion") or 0) + 1, block=True)
+    self._prev_lane_centering = lane_centering
+    self._prev_blendful = blendful
+
   def _enforce_constraints(self) -> None:
     has_long = self.has_longitudinal_control
     CP = self.CP
+
+    self._enforce_lane_centering_blendful()
 
     if CP is not None:
       if self.params.get_bool("EnforceTorqueControl") and self.params.get_bool("NeuralNetworkLateralControl"):
@@ -240,14 +271,15 @@ class UIStateSP:
         self.params.put_bool("LateralJerkTorqueController", False, block=True)
         self.params.put_bool("NeuralNetworkLateralControl", False, block=True)
 
-      # Angle steering: no torque-based lateral controls
-      if CP.steerControlType == car.CarParams.SteerControlType.angle:
+      # Angle or curvature steering: no torque-based lateral controls
+      if CP.steerControlType != car.CarParams.SteerControlType.torque:
         self.params.remove("EnforceTorqueControl")
         self.params.remove("NeuralNetworkLateralControl")
         self.params.remove("LateralJerkTorqueController")
 
-      # Alpha longitudinal: clear if not available
-      if not CP.alphaLongitudinalAvailable:
+      # Alpha longitudinal: clear if not available. Not for an unrecognized (mock) car: one failed
+      # fingerprint at startup must not switch it off for the real car on the next drive
+      if CP.brand != "mock" and not CP.alphaLongitudinalAvailable:
         self.params.remove("AlphaLongitudinalEnabled")
 
       # BSM not available: clear BSM-dependent settings
@@ -260,17 +292,22 @@ class UIStateSP:
       self.params.remove("LateralJerkTorqueController")
       self.params.remove("AlphaLongitudinalEnabled")
 
+    # An unrecognized (mock) car has neither ICBM nor openpilot longitudinal. Keep the driver's cruise settings
+    # through one, so the real car still has them on the next drive.
+    mock_car = CP is not None and CP.brand == "mock"
+
     # ICBM: clear if not available or if full longitudinal control is active
     if self.CP_SP is not None:
       if not self.CP_SP.intelligentCruiseButtonManagementAvailable or has_long:
-        self.params.remove("IntelligentCruiseButtonManagement")
+        if not mock_car:
+          self.params.remove("IntelligentCruiseButtonManagement")
         self.has_icbm = False
     else:
       self.params.remove("IntelligentCruiseButtonManagement")
       self.has_icbm = False
 
     # Cruise features requiring longitudinal or ICBM
-    if not (has_long or self.has_icbm):
+    if not (has_long or self.has_icbm) and not mock_car:
       self.params.remove("CustomAccIncrementsEnabled")
       self.params.remove("SmartCruiseControlVision")
       self.params.remove("SmartCruiseControlMap")

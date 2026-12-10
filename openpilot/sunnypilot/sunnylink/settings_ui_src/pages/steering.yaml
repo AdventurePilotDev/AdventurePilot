@@ -94,7 +94,7 @@ sections:
     title: Lane Centering
     description: Keep the car in the middle of the painted lane instead of wherever the driving model chooses to sit. Only
       acts when both lane lines are clearly visible (unless One-Line Mode is on), and steps aside for lane changes and turn
-      signals.
+      signals. Turning this on turns off Blendful.
     details: |-
       Corrections are deliberately small and are smoothed in over about half a second, so this should read as the car
       sitting straighter rather than as active steering. Whenever the lane lines become unreliable, a lane change starts
@@ -267,11 +267,9 @@ sections:
     title: Enforce Torque Lateral Control
     description: Enable this to enforce sunnypilot to steer with Torque lateral control.
     visibility:
-    - type: not
-      condition:
-        type: capability
-        field: steer_control_type
-        equals: angle
+    - type: capability
+      field: torque_allowed
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -294,11 +292,9 @@ sections:
       title: Lateral Jerk Torque Controller
       description: Looks ahead at planned steering to reduce sudden corrections, so the wheel moves more smoothly through turns. Works with Self-Tune and custom tuning. Thanks to @twilsonco for the implementation.
       visibility:
-      - type: not
-        condition:
-          type: capability
-          field: steer_control_type
-          equals: angle
+      - type: capability
+        field: torque_allowed
+        equals: true
       enablement:
       - $ref: '#/macros/offroad'
       - type: param
@@ -386,7 +382,7 @@ sections:
       description: Select the version of Torque Control Tune to use.
       options:
       - value: ''
-        label: Default
+        label: Default (v1.0)
       - value: 1.0
         label: v1.0
       - value: 0.0

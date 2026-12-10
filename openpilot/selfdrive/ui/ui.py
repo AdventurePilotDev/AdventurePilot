@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import sys
 import threading
 import time
 
@@ -28,9 +29,16 @@ def set_core_affinity(cores: set[int]):
 
 def main():
   cores = {5, }
-  # below plannerd and radard, which share core 5: above them, the UI's engage-time
-  # work starves the planning loop (matches xnor rx-dev)
-  config_realtime_process(0, Priority.CTRL_LOW - 1)
+  # the threads it starts don't inherit realtime priority, so they can't hold off the renderer
+  config_realtime_process(0, Priority.CTRL_HIGH)
+  if COMMA_HARDWARE:
+    os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(Priority.CTRL_HIGH))
+    try:
+      set_core_affinity(cores)
+    except OSError:  # offline in power save, the render loop moves us once it's back
+      pass
+  # a thread waiting for the GIL takes it from the one holding it after this long
+  sys.setswitchinterval(0.001)
 
   gui_app.init_window("UI")
   if BIG_UI:
