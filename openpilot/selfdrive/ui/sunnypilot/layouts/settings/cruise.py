@@ -211,14 +211,14 @@ class CruiseLayout(Widget):
       title=tr("Smooth Lead Handoffs"),
       description=tr("Keep the same car steady as the lead when sunnypilot switches between radar and camera, " +
                      "or the car briefly drops out. Changes that mean more room are eased in; " +
-                     "closer or slower always applies at once."),
+                     "closer or slower always applies at once. Default on."),
       param="SmoothLeadHandoffs")
 
     self.ignore_radar_ghosts = toggle_item_sp(
       title=tr("Ignore Stationary Radar Ghosts"),
       description=tr("Don't treat a standing-still radar point, like a guardrail on a ramp or curve, " +
                      "as the car ahead while the camera sees that car moving. " +
-                     "A car the camera sees braking hard is still taken from the radar."),
+                     "A car the camera sees braking hard is still taken from the radar. Default on."),
       param="IgnoreStationaryRadarGhosts")
 
     self.sla_settings_button = simple_button_item_sp(

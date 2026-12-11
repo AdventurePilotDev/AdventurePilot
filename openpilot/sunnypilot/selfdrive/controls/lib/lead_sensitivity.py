@@ -26,8 +26,9 @@ planner brakes for a "stopped car". With the guard on, a point moving under 1 m/
 over 5 m/s (11 mph) unless the camera sees that car braking harder than -1.5 m/s^2; radard then follows the camera's own
 estimate, if it clears the camera-only cutoff. The low-speed radar override is untouched.
 
-With Custom Lead Sensitivity off, radard runs its stock code and these settings are ignored. Everything is off, and
-both settings are at 50%, by default.
+With Custom Lead Sensitivity off, radard runs its stock code and these settings are ignored. Custom Lead Sensitivity is off
+by default; once it is on, both cutoffs start at 50% and Smooth Lead Handoffs and Ignore Stationary Radar Ghosts
+start on.
 
 The adjustable confidence cutoff is adapted from FrogPilot's Lead Detection Sensitivity (FrogAi, MIT).
 

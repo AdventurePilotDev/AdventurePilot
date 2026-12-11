@@ -5,6 +5,8 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import random
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +14,8 @@ import pytest
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.radard import KalmanParams, Track, get_lead, get_lead_custom
 from openpilot.sunnypilot.selfdrive.controls.lib.lead_sensitivity import (
-  PARAM_CAMERA, PARAM_ENABLED, PARAM_RADAR, LeadSensitivityConfig, LeadSensitivitySettings, confidence_from_percent,
+  PARAM_CAMERA, PARAM_ENABLED, PARAM_GHOSTS, PARAM_RADAR, PARAM_SMOOTH, LeadSensitivityConfig, LeadSensitivitySettings,
+  confidence_from_percent,
 )
 
 CP = SimpleNamespace(brand='rivian', flags=0)
@@ -81,6 +84,20 @@ def test_settings_on():
   config = LeadSensitivitySettings(params).config
   assert config.camera == pytest.approx(0.45) and config.radar == pytest.approx(0.35)
   assert config.match == pytest.approx(0.35)
+
+
+def test_param_defaults():
+  """Master toggle off and cutoffs at stock 50%; handoffs and the ghost guard start on once the toggle is turned on."""
+  keys = (Path(__file__).parents[5] / "common" / "params_keys.h").read_text()
+  defaults = dict(re.findall(r'\{"(\w+)", \{[^}]*?, (?:BOOL|INT), "(\w+)"\}\}', keys))
+  assert defaults[PARAM_ENABLED] == "0"
+  assert defaults[PARAM_CAMERA] == "50" and defaults[PARAM_RADAR] == "50"
+  assert defaults[PARAM_SMOOTH] == "1" and defaults[PARAM_GHOSTS] == "1"
+
+
+def test_settings_on_with_defaults():
+  params = FakeParams(**{PARAM_ENABLED: True, PARAM_SMOOTH: True, PARAM_GHOSTS: True})
+  assert LeadSensitivitySettings(params).config == LeadSensitivityConfig(smooth=True, ignore_ghosts=True)
 
 
 def test_settings_on_with_defaults_is_stock():
