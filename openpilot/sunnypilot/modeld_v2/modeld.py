@@ -35,7 +35,7 @@ from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
-from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_lat_smooth_seconds
+from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, smooth_value, get_lat_smooth_seconds, CrawlHold
 from openpilot.selfdrive.modeld.modeld import ChestnutGpuState
 
 from openpilot.sunnypilot.modeld_v2.fill_model_msg import fill_model_msg, fill_pose_msg, PublishState, get_curvature_from_output
@@ -400,6 +400,7 @@ def main(demo=False):
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
   blendful_enabled = False
+  crawl_hold = CrawlHold()
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -535,6 +536,11 @@ def main(demo=False):
       action = model.get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
                                            partial(blendful.update, model_output, v_ego, blendful_active, enabled=blendful_enabled),
                                            lat_smooth_seconds=lat_smooth_seconds)
+      if 'plan' in model_output:
+        plan_xy = model_output['plan'][0][:, Plan.POSITION]
+        action.desiredCurvature = crawl_hold.update(action.desiredCurvature, prev_action.desiredCurvature, v_ego,
+                                                    plan_xy[:, 0], plan_xy[:, 1], CP.lateralCrawlHoldSpeed,
+                                                    sm['carControl'].latActive)
       prev_action = action
       fill_model_msg(drivingdata_send, modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,

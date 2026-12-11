@@ -36,6 +36,7 @@ class CarInterface(CarInterfaceBase):
     # speed-scheduled lateral curvature low-pass (delay-compensated in modeld); damps the
     # angle plant's crawl-speed limit cycle, off by 8 m/s
     ret.lateralSmoothSeconds = 0.4
+    ret.lateralCrawlHoldSpeed = 3.0  # ~7 mph: the model's crawl curvature turned the wheel 30-35 deg at stops (drive_helpers CrawlHold)
     ret.steerLimitTimer = 0.8
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
 

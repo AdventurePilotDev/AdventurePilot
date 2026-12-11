@@ -72,6 +72,7 @@ class TestHarnessDetection(unittest.TestCase):
         self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
         self.assertTrue(cp.steerAtStandstill)
         self.assertAlmostEqual(cp.lateralSmoothSeconds, 0.4, places=5)
+        self.assertAlmostEqual(cp.lateralCrawlHoldSpeed, 3.0, places=5)
 
   def test_single_safety_config(self):
     cp = _get_cp(xnor_box=True)
