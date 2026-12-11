@@ -159,6 +159,15 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       "LaneCenteringEnabled": self._param_bool("LaneCenteringEnabled"),
     }
 
+  def _apply_planner_set_speed(self, car_state: dict[str, Any]) -> None:
+    # MAX on opview: the speed openpilot is aiming for when one of sunnypilot's speed controllers holds it below the
+    # set speed (opview_slim.displayed_set_speed_kph). Needs both services, which the app asks for
+    if "vCruiseCluster" not in car_state or not {"longitudinalPlanSP", "carControl"} <= set(self.services):
+      return
+    plan = self.sm["longitudinalPlanSP"]
+    car_state["vCruiseCluster"] = opview_slim.displayed_set_speed_kph(
+      car_state["vCruiseCluster"], self.sm["carControl"].longActive, str(plan.longitudinalPlanSource), plan.vTarget)
+
   def update(self):
     # this is blocking in async context...
     self.sm.update(0)
@@ -173,6 +182,8 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
           continue
         self._last_sent[service] = now
       msg_dict = opview_model(self.sm[service]) if service == "modelV2" else opview_slim.slim(service, self.sm[service])
+      if service == "carState":
+        self._apply_planner_set_speed(msg_dict)
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
       outgoing_msg = {"type": service, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
       self._send(json.dumps(outgoing_msg).encode())

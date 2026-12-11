@@ -16,6 +16,9 @@ import capnp
 
 FLOAT_DIGITS = 3
 
+MS_TO_KPH = 3.6
+SET_SPEED_NA_KPH = 255.  # vCruiseCluster at or above this: cruise not set (as the UIs read it)
+
 # a leaf is True, or the number of decimal places to round it to when FLOAT_DIGITS is too coarse; a nested struct (or
 # a list of structs) is a dict of its fields; UNION keeps whichever member of a union is set, as {member: fields}, the
 # same shape capnp's to_dict() gives
@@ -147,6 +150,19 @@ def pick(reader: Any, spec: dict) -> Any:
     else:
       out[key] = pick(value, sub)
   return out
+
+
+def displayed_set_speed_kph(v_cruise_cluster: float, long_active: bool, plan_source: str, v_target: float) -> float:
+  """the set speed opview shows as MAX, km/h. vCruiseCluster is the speed cruise is set to, but while openpilot controls
+  the speed, sunnypilot's speed controllers (Smart Cruise Control vision and map, curve control, Speed Limit Assist) can
+  hold the truck below it: longitudinalPlanSP then names the controller and the speed it is aiming for (vTarget, m/s).
+  opview has no field for that, so it gets the lower speed as MAX. Nothing on the comma changes."""
+  if not long_active or plan_source == "cruise" or not 0. < v_cruise_cluster < SET_SPEED_NA_KPH:
+    return v_cruise_cluster
+  target = v_target * MS_TO_KPH
+  if not math.isfinite(target) or target <= 0.:
+    return v_cruise_cluster
+  return round(min(v_cruise_cluster, target), FLOAT_DIGITS)
 
 
 def slim(service: str, msg: Any) -> Any:

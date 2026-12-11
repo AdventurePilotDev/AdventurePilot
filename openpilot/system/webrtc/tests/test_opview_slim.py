@@ -104,3 +104,29 @@ def test_longitudinal_plan_explicitly_empty():
     assert message.allowThrottle is False
     assert opview_slim.slim('longitudinalPlan', message) == {}
     assert json.dumps(opview_slim.slim('longitudinalPlan', message)) == '{}'
+
+
+class TestDisplayedSetSpeed:
+  # 70 mph set, as vCruiseCluster carries it (km/h)
+  SET_KPH = 112.654
+
+  def test_planner_target_below_set_speed_is_shown(self):
+    # Smart Cruise Control (map) holding the truck at 20 m/s (72 km/h) for a curve
+    assert opview_slim.displayed_set_speed_kph(self.SET_KPH, True, "sccMap", 20.) == 72.
+
+  def test_set_speed_when_cruise_is_the_source(self):
+    assert opview_slim.displayed_set_speed_kph(self.SET_KPH, True, "cruise", 20.) == self.SET_KPH
+
+  def test_set_speed_when_openpilot_is_not_controlling_speed(self):
+    assert opview_slim.displayed_set_speed_kph(self.SET_KPH, False, "sccVision", 20.) == self.SET_KPH
+
+  def test_never_above_set_speed(self):
+    assert opview_slim.displayed_set_speed_kph(self.SET_KPH, True, "curveSpeed", 40.) == self.SET_KPH
+
+  def test_unset_and_unavailable_pass_through(self):
+    for special in (0., -1., 255.):
+      assert opview_slim.displayed_set_speed_kph(special, True, "sccVision", 20.) == special
+
+  def test_bad_target_keeps_set_speed(self):
+    for bad in (0., -1., float("nan"), float("inf")):
+      assert opview_slim.displayed_set_speed_kph(self.SET_KPH, True, "sccVision", bad) == self.SET_KPH
