@@ -20,8 +20,9 @@ reading as the same car when it is within 1.5 m sideways, 4 m/s in speed and 4-1
 - Radar pairing stays on the point already being followed while it still fits the camera's car.
 
 Ignore Stationary Radar Ghosts stops radard pairing a clearly moving camera car with a radar point that is standing
-still. radard keeps a pairing whenever the point is within 5 m (or 25%) of the camera's distance and 10 m/s of its speed,
-so on ramps and curves a guardrail or barrier point (0 m/s) passes whenever the real car isn't a radar point, and the
+still. radard keeps a pairing whenever the point is within 5 m (or 25%) of the camera's distance and 10 m/s of its speed
+(with no sideways check), so while the camera's car is under 10 m/s a parked car, pole, guardrail or barrier point
+(0 m/s) can pass whenever the real car isn't a radar point (ramps, city streets, construction zones), and the
 planner brakes for a "stopped car". With the guard on, a point moving under 1 m/s is not paired with a camera car moving
 over 5 m/s (11 mph) unless the camera sees that car braking harder than -1.5 m/s^2; radard then follows the camera's own
 estimate, if it clears the camera-only cutoff. The low-speed radar override is untouched.
