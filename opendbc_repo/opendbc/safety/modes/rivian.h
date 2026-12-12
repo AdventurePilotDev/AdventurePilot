@@ -210,26 +210,23 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 }
 
 static safety_config rivian_init(uint16_t param) {
+  // base torque channel (dev's RIVIAN_TX_MSGS minus the long/cancel slot)
+  #define RIVIAN_BASE_TX_FRAGMENT {0x120, 0, 8, .check_relay = true}, {0x321, 2, 7, .check_relay = true}
+  // angle channel add-on (only present when the ANGLE_CONTROL flag is set): 0x100 = ACM_Status,
+  // 0x110 = ACM_SteeringControl replace the stock ACM's copies, which the harness cuts
+  #define RIVIAN_ANGLE_TX_FRAGMENT {0x100, 0, 8, .check_relay = true}, {0x110, 0, 8, .check_relay = true}
+
   // SCCM_WheelTouch: for hiding hold wheel alert
   // VDM_AdasSts: for canceling stock ACC
-  // 0x100 = ACM_Status, 0x110 = ACM_SteeringControl, 0x120 = ACM_lkaHbaCmd, 0x321 = SCCM_WheelTouch, 0x162 = VDM_AdasSts
-  static const CanMsg RIVIAN_TX_MSGS[] = {
-    {0x100, 0, 8, .check_relay = true},
-    {0x110, 0, 8, .check_relay = true},
-    {0x120, 0, 8, .check_relay = true},
-    {0x321, 2, 7, .check_relay = true},
-    {0x162, 2, 8, .check_relay = true},
-  };
+  // 0x120 = ACM_lkaHbaCmd, 0x321 = SCCM_WheelTouch, 0x162 = VDM_AdasSts
+  // A base truck (no angle flag) must NOT carry 0x100/0x110 here: check_relay would block the
+  // stock ACM's own copies from forwarding bus 2 -> 0 while we send no replacement.
+  static const CanMsg RIVIAN_TX_MSGS[] = {RIVIAN_BASE_TX_FRAGMENT, {0x162, 2, 8, .check_relay = true}};
+  static const CanMsg RIVIAN_ANGLE_TX_MSGS[] = {RIVIAN_ANGLE_TX_FRAGMENT, RIVIAN_BASE_TX_FRAGMENT, {0x162, 2, 8, .check_relay = true}};
 #ifdef ALLOW_DEBUG
   // 0x160 = ACM_longitudinalRequest, 0x162 = VDM_AdasSts (forwarded to the ACM so openpilot can hide ACC engage requests it would refuse)
-  static const CanMsg RIVIAN_LONG_TX_MSGS[] = {
-    {0x100, 0, 8, .check_relay = true},
-    {0x110, 0, 8, .check_relay = true},
-    {0x120, 0, 8, .check_relay = true},
-    {0x321, 2, 7, .check_relay = true},
-    {0x160, 0, 5, .check_relay = true},
-    {0x162, 2, 8, .check_relay = true},
-  };
+  static const CanMsg RIVIAN_LONG_TX_MSGS[] = {RIVIAN_BASE_TX_FRAGMENT, {0x160, 0, 5, .check_relay = true}, {0x162, 2, 8, .check_relay = true}};
+  static const CanMsg RIVIAN_ANGLE_LONG_TX_MSGS[] = {RIVIAN_ANGLE_TX_FRAGMENT, RIVIAN_BASE_TX_FRAGMENT, {0x160, 0, 5, .check_relay = true}, {0x162, 2, 8, .check_relay = true}};
 #endif
 
   static const RxCheck rivian_rx_checks[] = {
@@ -245,16 +242,28 @@ static safety_config rivian_init(uint16_t param) {
   rivian_prev_user_adas_request = 0U;
   safety_config ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);
 
-  SAFETY_UNUSED(param);
-
   const uint16_t RIVIAN_PARAM_SP_ENHANCED_MADS = 1;
   rivian_enhanced_mads = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_ENHANCED_MADS);
-  #ifdef ALLOW_DEBUG
-    const uint16_t FLAG_RIVIAN_LONG_CONTROL = 1U;
-    if (GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL)) {
-      ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
-    }
-  #endif
+
+  // uint16_t not int: MISRA essential-type in the checked build (ford precedent). Read OUTSIDE
+  // ALLOW_DEBUG so the angle channel works on release pandas.
+  const uint16_t FLAG_RIVIAN_ANGLE_CONTROL = 4U;
+  const bool rivian_angle = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL);
+
+#ifdef ALLOW_DEBUG
+  const uint16_t FLAG_RIVIAN_LONG_CONTROL = 1U;
+  const bool rivian_longitudinal = GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL);
+  if (rivian_angle) {
+    ret = rivian_longitudinal ? BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS)
+                              : BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_TX_MSGS);
+  } else if (rivian_longitudinal) {
+    ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
+  }
+#else
+  if (rivian_angle) {
+    ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_TX_MSGS);
+  }
+#endif
 
   return ret;
 }
