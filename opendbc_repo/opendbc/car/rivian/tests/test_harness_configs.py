@@ -1302,3 +1302,21 @@ class TestRefusedParser(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestAngleLimiterOrder(unittest.TestCase):
+  # ext_controller keeps the lateral-accel clip BEFORE the rate limit (upstream lateral.py clips after). When the
+  # envelope shrinks under a held angle, clipping last steps the command past the rate the panda allows; a refused
+  # 0x110 leaves a counter gap that faults the EPAS. Fails with upstream's order.
+  def test_shrinking_envelope_is_met_by_the_rate_limit(self):
+    from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
+    from opendbc.car.rivian.ext_controller import apply_steer_angle_limits_vm, get_safety_CP
+    from opendbc.car.rivian.values import CarControllerParams as CCP
+    from opendbc.car.vehicle_model import VehicleModel
+    VM = VehicleModel(get_safety_CP())
+    last = get_max_angle_vm(20.0, VM, CCP)  # held at the envelope edge at 20 m/s
+    v_new = 24.0                             # the envelope then shrinks a lot in one step
+    self.assertGreater(last - get_max_angle_vm(v_new, VM, CCP), get_max_angle_delta_vm(v_new, VM, CCP))
+    out = apply_steer_angle_limits_vm(last, last, v_new, last, True, CCP, VM)
+    step = min(get_max_angle_delta_vm(v_new, VM, CCP), CCP.ANGLE_LIMITS.MAX_ANGLE_RATE)
+    self.assertLessEqual(abs(out - last), step + 1e-6)

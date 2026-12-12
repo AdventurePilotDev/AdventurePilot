@@ -2,11 +2,11 @@ import math
 from collections import deque
 import numpy as np
 
-from opendbc.car import DT_CTRL
+from opendbc.car import DT_CTRL, rate_limit
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.lateral import (
   apply_driver_steer_torque_limits, common_fault_avoidance,
-  apply_steer_angle_limits_vm, get_max_angle_delta_vm, get_max_angle_vm,
+  get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.torque_rt import TorqueRtLimiter
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
@@ -104,6 +104,37 @@ TORQUE_PREARM_MIN_HOLD = 20       # below this |hold torque| there is nothing to
 TORQUE_PREARM_MAX_FRAMES = 150    # ~1.5s absolute backstop only; healthy ramps exit on EXIT_FRAC first
 TORQUE_PREARM_STALL_FRAMES = 12   # consecutive no-new-peak frames that mark the torque ramp as stalled
 TORQUE_PREARM_ABORT_LOCKOUT = 50  # frames to stay on angle after a stalled handoff before re-attempting
+
+
+def apply_steer_angle_limits_vm(apply_angle: float, apply_angle_last: float, v_ego_raw: float, steering_angle: float,
+                                lat_active: bool, limits, VM: VehicleModel) -> float:
+  """opendbc's apply_steer_angle_limits_vm with the lateral-accel clip BEFORE the rate limit (upstream clips after).
+
+  Rivian-local on purpose. The caller passes a look-ahead speed so the shrinking lateral-accel envelope is met by
+  the rate limiter ramping the angle down; clipping last (upstream's order, shared with Tesla and BYD) can instead
+  step the command by more than the panda's rate check allows when the envelope shrinks, and a refused 0x110
+  leaves a counter gap that faults the EPAS (EacErrorCode 7). This is the order the angle harness has been driven
+  on since the xnor port (c2c832419); kept here so lateral.py stays upstream's for every other car.
+  """
+  v_ego_raw = max(v_ego_raw, 1)
+
+  # *** max lateral accel limit ***
+  max_angle = get_max_angle_vm(v_ego_raw, VM, limits)
+  new_apply_angle = np.clip(apply_angle, -max_angle, max_angle)
+
+  # *** max lateral jerk limit ***
+  max_angle_delta = get_max_angle_delta_vm(v_ego_raw, VM, limits)
+
+  # prevent fault/low speed comfort
+  max_angle_delta = min(max_angle_delta, limits.ANGLE_LIMITS.MAX_ANGLE_RATE)
+  new_apply_angle = rate_limit(new_apply_angle, apply_angle_last, -max_angle_delta, max_angle_delta)
+
+  # angle is current angle when inactive
+  if not lat_active:
+    new_apply_angle = steering_angle
+
+  # prevent fault
+  return float(np.clip(new_apply_angle, -limits.ANGLE_LIMITS.STEER_ANGLE_MAX, limits.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
 
 class _RateBudget:
