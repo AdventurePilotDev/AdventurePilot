@@ -281,7 +281,13 @@ class CarController(CarControllerBase, MadsCarController):
     # requested torque without moving the integrator freeze somewhere else first.
     new_actuators.torque = apply_torque / steer_max
     new_actuators.torqueOutputCan = apply_torque
-    new_actuators.steeringAngleDeg = self.erc.apply_angle_last
+    if self.angle_harness:
+      # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base
+      # harness erc.apply_angle_last tracks the MEASURED angle (the limiter returns steering_angle
+      # while the angle channel is inactive) and dev leaves this field at 0.0 - nothing reads it on
+      # a torque-type car (controlsd only reads it for SteerControlType.angle), so reporting it
+      # would be an ungated deviation from dev with no consumer.
+      new_actuators.steeringAngleDeg = self.erc.apply_angle_last
 
     self.frame += 1
     return new_actuators, can_sends
