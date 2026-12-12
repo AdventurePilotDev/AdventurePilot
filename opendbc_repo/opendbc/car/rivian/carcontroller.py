@@ -279,8 +279,15 @@ class CarController(CarControllerBase, MadsCarController):
     # angle mode rather than "safety limited us"; the angle-mode saturation warning is therefore
     # raised Rivian-side instead, from ext_controller.angle_saturated. Do not change this line to the
     # requested torque without moving the integrator freeze somewhere else first.
-    new_actuators.torque = apply_torque / steer_max
-    new_actuators.torqueOutputCan = apply_torque
+    #
+    # What carOutput reports. Base trucks match dev exactly: the limited torque, kept through a
+    # TOI-blip frame (dev's CAN carries send_torque=0 there while carOutput holds apply_torque, and
+    # steer_limited_by_safety reads carOutput). Angle trucks report the wire value: in angle mode
+    # the torque channel is idle while the angle channel steers, and reporting the applied 0 is the
+    # whole of the integrator freeze (see the comment above).
+    reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
+    new_actuators.torque = reported_torque / steer_max
+    new_actuators.torqueOutputCan = reported_torque
     if self.angle_harness:
       # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base
       # harness erc.apply_angle_last tracks the MEASURED angle (the limiter returns steering_angle

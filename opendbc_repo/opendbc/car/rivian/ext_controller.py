@@ -199,6 +199,7 @@ class ExternalController:
     # cooperative torque
     self.apply_torque_last = 0   # rate-limiter memory; frozen through a blip
     self.torque_cmd = 0          # what actually goes on the wire (0 during a blip)
+    self.torque_limited = 0      # this frame's limited torque, kept through a blip (dev's carOutput reports it)
     # decoupled from torque_active so a blip does not flip angle or feature mode
     self.toi_angle_limit_counter = 0
     self.toi_act_cmd = False     # sent into ACM_lkaActToi, low for 2 frames during a blip
@@ -448,7 +449,9 @@ class ExternalController:
     """True once the EPAS has not been taking the torque we request for long enough to release the request."""
     rack_active = getattr(CS, "toi_active", True)
     self.toi_seen_active = self.toi_seen_active or rack_active
-    if rack_active or not self.torque_active or getattr(CS, "eac_status", 0) == 2:
+    # the eac_status clause is angle-only: on a base truck the stock EPAS's EPAS_EacStatus is
+    # unvalidated (the 0x390 rx-check risk in PLAN.md), and dropout counting must match dev exactly
+    if rack_active or not self.torque_active or (self.angle_supported and getattr(CS, "eac_status", 0) == 2):
       self.toi_inactive_frames = 0
     elif self.toi_act_cmd:
       # counts only frames that followed a sent request; our own release frames hold the count
@@ -486,21 +489,12 @@ class ExternalController:
     return False
 
   def _update_torque(self, CS, actuators):
-    if not (self.torque_active or self.torque_prearm):
-      self.apply_torque_last = 0
-      self.torque_cmd = 0
-      self.toi_act_cmd = False
-      self.toi_angle_limit_counter = 0
-      self.rt_limiter.reset()
-      self.torque_refused = False
-      self.toi_fault_frames = 0
-      self.toi_clear_frames = 0
-      self.toi_clear_cooldown = 0
-      self.toi_seen_active = False
-      self.toi_inactive_frames = 0
-      self._count_down_toi_dropout_warn()
-      return
-
+    # dev's refusal bookkeeping runs every frame, lateral state or not (it sat at the top of dev's
+    # CarController.update): a refused frame restarts the refusal counter and zeroes the rate-limiter
+    # memory, every other frame ages the counter toward the ToiFlt/dropout release condition. Gating
+    # it on the torque channel being active diverged from dev on base trucks: a refusal followed by a
+    # lateral gap - exactly what a latched ToiFlt causes - left the counter young here and aged in
+    # dev, so the release fired later than dev's after re-engagement.
     if self.torque_refused:
       self.apply_torque_last = 0
       self.rt_limiter.refused()
@@ -508,6 +502,21 @@ class ExternalController:
       self.frames_since_refusal = 0
     else:
       self.frames_since_refusal = min(self.frames_since_refusal + 1, TOI_CLEAR_QUIET_FRAMES)
+
+    if not (self.torque_active or self.torque_prearm):
+      self.apply_torque_last = 0
+      self.torque_cmd = 0
+      self.torque_limited = 0
+      self.toi_act_cmd = False
+      self.toi_angle_limit_counter = 0
+      self.rt_limiter.reset()
+      self.toi_fault_frames = 0
+      self.toi_clear_frames = 0
+      self.toi_clear_cooldown = 0
+      self.toi_seen_active = False
+      self.toi_inactive_frames = 0
+      self._count_down_toi_dropout_warn()
+      return
 
     v_ego = CS.out.vEgoRaw
     steer_max = round(float(np.interp(v_ego, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
@@ -519,6 +528,9 @@ class ExternalController:
       cap = int(round(steer_max * HIGH_ANGLE_CAP_FRAC))
       apply_torque = max(-cap, min(cap, apply_torque))
     apply_torque = self.rt_limiter.limit(apply_torque)
+    # dev reports this limited value in carOutput even on blip frames (the wire carries 0);
+    # base trucks must match dev, so it survives the blip here
+    self.torque_limited = apply_torque
 
     # blip the TOI request when held at high angle so the EPAS does not latch ToiFlt.
     # apply_torque_last is FROZEN through the blip so torque resumes at the pre-blip value

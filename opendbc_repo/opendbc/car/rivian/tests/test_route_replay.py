@@ -34,23 +34,28 @@ class TestRivianRouteReplay(unittest.TestCase):
       cls.episodes = json.load(f)["episodes"]
     cls.packer = CANPackerSafety("rivian_primary_actuator")
     cls.safety = libsafety_py.libsafety
-    fp = {i: {} for i in range(8)}
-    fp[0][0x321] = 7
-    fp[1][0x1310] = 8
-    cls.CP = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release=False, docs=False)
+    # both harness configs: the replay drives the ERC torque path, which is config-independent,
+    # and the unified build must hold on base trucks exactly as it does on angle ones
+    fp_base = {i: {} for i in range(8)}
+    fp_base[0][0x321] = 7
+    fp_angle = {i: {} for i in range(8)}
+    fp_angle[0][0x321] = 7
+    fp_angle[1][0x1310] = 8
+    cls.CPS = {"base": CarInterface.get_params(CAR.RIVIAN_R1, fp_base, [], alpha_long=False, is_release=False, docs=False),
+               "angle": CarInterface.get_params(CAR.RIVIAN_R1, fp_angle, [], alpha_long=False, is_release=False, docs=False)}
 
   def _tx(self, t_us, torque, req):
     self.safety.set_timer(TIMER_BASE_US + t_us)
     msg = self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": torque, "ACM_lkaActToi": req})
     return self.safety.safety_tx_hook(msg)
 
-  def _replay(self, ep, phase_ms, use_controller):
+  def _replay(self, ep, phase_ms, use_controller, cp=None):
     """(refused send times in us, frames with the TOI request released to clear a latched ToiFlt).
     use_controller=False sends what openpilot logged; True runs the current controller."""
     self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, 0)
     self.safety.init_tests()
     self.safety.set_controls_allowed_lateral(True)
-    erc = ExternalController(self.CP) if use_controller else None
+    erc = ExternalController(cp if cp is not None else self.CPS["base"]) if use_controller else None
 
     rx = ep["rx"]
     rx_i = 0
@@ -110,11 +115,12 @@ class TestRivianRouteReplay(unittest.TestCase):
     # the current controller, driven by the same inputs, at every phase of the panda's real-time interval. The logged
     # ToiFlt latch also makes it release the TOI request on the real data; those releases must pass too.
     for name, ep in self.episodes.items():
-      for phase_ms in range(0, 260, 10):
-        with self.subTest(episode=name, phase_ms=phase_ms):
-          refused, releases = self._replay(ep, phase_ms, use_controller=True)
-          self.assertEqual(refused, [])
-          self.assertGreater(releases, 0, "the logged ToiFlt latch should have been released")
+      for cp_name, cp in self.CPS.items():
+        for phase_ms in range(0, 260, 10):
+          with self.subTest(episode=name, cp=cp_name, phase_ms=phase_ms):
+            refused, releases = self._replay(ep, phase_ms, use_controller=True, cp=cp)
+            self.assertEqual(refused, [])
+            self.assertGreater(releases, 0, "the logged ToiFlt latch should have been released")
 
 
 DROPOUT_FIXTURE = os.path.join(os.path.dirname(__file__), "data", "rivian_toi_dropout_route_replay.json.gz")
@@ -136,22 +142,26 @@ class TestRivianToiDropoutReplay(unittest.TestCase):
       cls.ep = json.load(f)
     cls.packer = CANPackerSafety("rivian_primary_actuator")
     cls.safety = libsafety_py.libsafety
-    fp = {i: {} for i in range(8)}
-    fp[0][0x321] = 7
-    fp[1][0x1310] = 8
-    cls.CP = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release=False, docs=False)
+    # both harness configs, as in TestRivianRouteReplay
+    fp_base = {i: {} for i in range(8)}
+    fp_base[0][0x321] = 7
+    fp_angle = {i: {} for i in range(8)}
+    fp_angle[0][0x321] = 7
+    fp_angle[1][0x1310] = 8
+    cls.CPS = {"base": CarInterface.get_params(CAR.RIVIAN_R1, fp_base, [], alpha_long=False, is_release=False, docs=False),
+               "angle": CarInterface.get_params(CAR.RIVIAN_R1, fp_angle, [], alpha_long=False, is_release=False, docs=False)}
 
   def _tx(self, t_us, torque, req):
     self.safety.set_timer(TIMER_BASE_US + t_us)
     msg = self.packer.make_can_msg_safety("ACM_lkaHbaCmd", 0, {"ACM_lkaStrToqReq": torque, "ACM_lkaActToi": req})
     return self.safety.safety_tx_hook(msg)
 
-  def _replay(self, phase_ms):
+  def _replay(self, phase_ms, cp=None):
     """(refused send times, frame indexes where a release starts, frame index of the dropout, any warning raised)"""
     self.safety.set_safety_hooks(CarParams.SafetyModel.rivian, 0)
     self.safety.init_tests()
     self.safety.set_controls_allowed_lateral(True)
-    erc = ExternalController(self.CP)
+    erc = ExternalController(cp if cp is not None else self.CPS["base"])
     rx = self.ep["rx"]
     rx_i = 0
     refused, release_starts = [], []
@@ -201,15 +211,16 @@ class TestRivianToiDropoutReplay(unittest.TestCase):
     self.assertEqual(self.ep["real_refused_us"], [])
 
   def test_controller_rearms_the_epas_and_is_never_refused(self):
-    for phase_ms in range(0, 260, 10):
-      with self.subTest(phase_ms=phase_ms):
-        refused, release_starts, dropout_at, warned = self._replay(phase_ms)
-        self.assertEqual(refused, [])
-        after = [n for n in release_starts if n >= dropout_at]
-        self.assertTrue(after, "the controller never released the request")
-        # the EPAS reports ~10 ms behind what we send, so allow a few frames over the release point
-        self.assertLessEqual(after[0] - dropout_at, TOI_DROPOUT_FRAMES + 3)
-        self.assertFalse(warned, "a dropout the release cleared must not warn the driver")
+    for cp_name, cp in self.CPS.items():
+      for phase_ms in range(0, 260, 10):
+        with self.subTest(cp=cp_name, phase_ms=phase_ms):
+          refused, release_starts, dropout_at, warned = self._replay(phase_ms, cp=cp)
+          self.assertEqual(refused, [])
+          after = [n for n in release_starts if n >= dropout_at]
+          self.assertTrue(after, "the controller never released the request")
+          # the EPAS reports ~10 ms behind what we send, so allow a few frames over the release point
+          self.assertLessEqual(after[0] - dropout_at, TOI_DROPOUT_FRAMES + 3)
+          self.assertFalse(warned, "a dropout the release cleared must not warn the driver")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""stg-a inversion branch harness tests.
+"""Unified-branch harness tests.
 
-This branch requires the xnor extreme angle harness (0x1310): without it the car is
-dashcamOnly. Torque is the primary control type (xnor inversion); the angle channel
-is derived from curvature in ext_controller. Single panda, angle TX on bus 0 only.
+One build serves every Rivian harness: a truck with no 0x1310 (no xnor extreme angle box) runs
+torque exactly as upcoming/dev does - never dashcam - and a truck with the box gets the angle
+channel on top. Torque is the primary control type (xnor inversion) in both; the angle channel is
+derived from curvature in ext_controller. Single panda, angle TX on bus 0 only.
 """
 import math
 import unittest
@@ -26,7 +27,8 @@ from opendbc.car.rivian.ext_controller import (TORQUE_PREARM_ABORT_LOCKOUT, TORQ
 from opendbc.car.rivian.ext_controller import HANDS_OFF_EXIT_FRAMES, HANDOFF_MAX_ANGLE_DEG, PRESENCE_TORQUE_THRESHOLD, PANDA_STEP_MARGIN
 from opendbc.car.lateral import get_max_angle_delta_vm
 from opendbc.car.rivian.interface import CarInterface
-from opendbc.car.rivian.values import CAR, DBC, CarControllerParams, RivianFlags
+from opendbc.car.rivian.torque_rt import TorqueRtLimiter, TORQUE_RT_MAX_DELTA, refused_torque_parser
+from opendbc.car.rivian.values import CAR, DBC, CarControllerParams, RivianFlags, RivianSafetyFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
@@ -55,12 +57,21 @@ def _get_cp(**kwargs):
 
 
 class TestHarnessDetection(unittest.TestCase):
-  def test_no_angle_harness_is_dashcam(self):
+  def test_no_angle_harness_is_torque(self):
+    # the unification invariant: a truck with no 0x1310 is a valid torque config, never dashcam,
+    # and keeps upcoming/dev's values exactly (no angle tuning leaks in)
     for cfg in (dict(), dict(long_kit=True), dict(gen2=True)):
       with self.subTest(cfg=cfg):
         cp = _get_cp(**cfg)
-        self.assertTrue(cp.dashcamOnly)
+        self.assertFalse(cp.dashcamOnly)
+        self.assertEqual(cp.steerControlType, structs.CarParams.SteerControlType.torque)
         self.assertFalse(cp.flags & RivianFlags.ANGLE_HARNESS)
+        self.assertFalse(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL)
+        self.assertFalse(cp.steerAtStandstill)
+        self.assertAlmostEqual(cp.lateralSmoothSeconds, 0.0, places=5)
+        self.assertAlmostEqual(cp.lateralCrawlHoldSpeed, 0.0, places=5)
+        self.assertAlmostEqual(cp.steerActuatorDelay, 0.15, places=5)
+        self.assertAlmostEqual(cp.steerLimitTimer, 0.4, places=5)
 
   def test_xnor_box_unlocks_angle(self):
     for cfg in (dict(xnor_box=True), dict(gen2=True, xnor_box=True)):
@@ -70,9 +81,20 @@ class TestHarnessDetection(unittest.TestCase):
         # torque stays the primary control type (xnor inversion)
         self.assertEqual(cp.steerControlType, structs.CarParams.SteerControlType.torque)
         self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+        self.assertTrue(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL)
         self.assertTrue(cp.steerAtStandstill)
         self.assertAlmostEqual(cp.lateralSmoothSeconds, 0.4, places=5)
         self.assertAlmostEqual(cp.lateralCrawlHoldSpeed, 3.0, places=5)
+        self.assertAlmostEqual(cp.steerActuatorDelay, 0.1, places=5)
+        self.assertAlmostEqual(cp.steerLimitTimer, 0.8, places=5)
+
+  def test_angle_plus_long_safety_param(self):
+    # the long flag is OR'd in independently of the angle helper, so angle+long gives param 5
+    cp = CarInterface.get_params(CAR.RIVIAN_R1, _fp(xnor_box=True), [], alpha_long=True, is_release=False, docs=False)
+    self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertTrue(cp.openpilotLongitudinalControl)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam,
+                     RivianSafetyFlags.LONG_CONTROL.value | RivianSafetyFlags.ANGLE_CONTROL.value)
 
   def test_single_safety_config(self):
     cp = _get_cp(xnor_box=True)
@@ -1134,10 +1156,21 @@ class TestToiDropoutRelease(unittest.TestCase):
     self.assertFalse(out[0][2])
 
   def test_not_counted_while_the_angle_servo_steers(self):
-    erc = self._settled()
+    # angle harness: while the EAC servo steers, a low ToiActive is normal, not a dropout.
+    # The eac_status suppression is angle-only - on a base truck the stock EPAS's EacStatus is
+    # unvalidated and dropout counting must match dev exactly (see ext_controller._update_toi_dropout)
+    erc = ExternalController(_get_cp(xnor_box=True))
+    erc.torque_active = True  # the torque channel took over; the servo holds the wheel (EacStatus 2)
     out = self._run(erc, [False] * 200, eac_status=2)
     self.assertEqual(self._released(out), [])
     self.assertFalse(any(w for _, _, w in out))
+
+  def test_base_harness_counts_dropout_regardless_of_eac_status(self):
+    # the unification invariant: on a base truck dropout counting matches dev exactly, whatever
+    # the stock EPAS reports in EPAS_EacStatus (unvalidated, the 0x390 rx-check risk in PLAN.md)
+    erc = self._settled()  # base CP
+    out = self._run(erc, [False] * (TOI_DROPOUT_FRAMES + 5), eac_status=2)
+    self.assertTrue(self._released(out), "a base truck must release a dropout even with EacStatus 2 (dev's behaviour)")
 
   def test_not_counted_without_lateral(self):
     erc = ExternalController(_get_cp())
@@ -1187,6 +1220,84 @@ class TestToiDropoutRelease(unittest.TestCase):
     with mock.patch.object(ExternalController, "update", lambda self, *a: setattr(self, "toi_dropout_warn", True)):
       controller.update(cc, structs.CarControlSP(), cs, 10_000_000)
     self.assertTrue(cs.toi_dropout_warn)
+
+
+# Ported verbatim from dev's tests/test_torque_lockout.py (deleted on dev-a with its cases moved
+# here, but these two classes were never ported). They cover torque_rt.py and
+# riviancan.refused_torque_parser, both unchanged between dev and the unified tree.
+class TestTorqueRtLimiter(unittest.TestCase):
+  """Keeps torque requests inside the panda's real-time check (route 4440a486580ed7c6/00000112 seg 15)."""
+
+  def test_normal_ramp_is_untouched(self):
+    # a full-rate ramp (3 per frame) moves 75 per 250 ms, well inside the margin
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(200):
+      torque += 3
+      self.assertEqual(lim.limit(torque), torque)
+      lim.sent(torque)
+
+  def test_ramp_is_held_after_a_blip_until_the_panda_refreshes(self):
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(60):
+      torque += 3
+      lim.sent(lim.limit(torque))
+    pre_blip = torque
+    lim.blip()
+    lim.blip()
+    held = []
+    for _ in range(40):
+      torque += 3
+      out = lim.limit(torque)
+      held.append(out)
+      lim.sent(out)
+    self.assertGreaterEqual(held[0], pre_blip, "resume must not drop below the pre-blip torque")
+    # never more than the margin above anything the panda could be holding (a torque from ~28 frames before the blip)
+    self.assertLessEqual(max(held[:26]), pre_blip - 3 * 27 + TORQUE_RT_MAX_DELTA)
+    self.assertEqual(held[-1], torque, "once the panda has refreshed its reference the ramp is free again")
+
+  def test_refusal_restarts_from_zero(self):
+    lim = TorqueRtLimiter()
+    for t in range(3, 300, 3):
+      lim.sent(t)
+    lim.refused()
+    self.assertEqual(lim.limit(5000), TORQUE_RT_MAX_DELTA)
+    self.assertEqual(lim.limit(-5000), -TORQUE_RT_MAX_DELTA)
+
+  def test_negative_direction_mirrors(self):
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(60):
+      torque -= 3
+      lim.sent(lim.limit(torque))
+    lim.blip()
+    lim.blip()
+    out = [lim.limit(torque - 3 * i) for i in range(1, 30)]
+    self.assertGreaterEqual(min(out), torque - 3 * 28 - TORQUE_RT_MAX_DELTA - 3)
+
+
+class TestRefusedParser(unittest.TestCase):
+  def _parser(self):
+    return refused_torque_parser(DBC[CAR.RIVIAN_R1][Bus.pt])
+
+  def test_only_refused_frames_are_reported(self):
+    p = self._parser()
+    echo = (0x120, bytes(8), 128)     # an accepted frame comes back on bus 128
+    refused = (0x120, bytes(8), 192)  # a refused frame comes back on bus 192
+    p.update([(1_000_000_000, [echo])])
+    self.assertEqual(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"], [])
+    p.update([(2_000_000_000, [echo, refused])])
+    self.assertEqual(len(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"]), 1)
+    p.update([(3_000_000_000, [echo])])
+    self.assertEqual(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"], [])
+
+  def test_quiet_bus_does_not_raise_can_errors(self):
+    p = self._parser()
+    p.update([(1_000_000_000, [])])
+    p.update([(30_000_000_000, [(0x120, bytes([0, 5, 0, 0, 0, 0, 0, 0]), 192)])])  # odd counter, long gap
+    self.assertTrue(p.can_valid)
+    self.assertFalse(p.bus_timeout)
 
 
 if __name__ == "__main__":
