@@ -256,7 +256,7 @@ class CarController(CarControllerBase, MadsCarController):
             elif self.engage_press_low_speed:
               self.engage_request_refused = 'lowSpeed'
       for msg in CS.vdm_adas_status:
-        can_sends.append(create_adas_status(self.packer, msg, interface_status, block_engage))
+        can_sends.append(create_adas_status(self.packer, msg, interface_status, block_engage, cancel_request=True))
     else:
       for msg in CS.vdm_adas_status:
         can_sends.append(create_adas_status(self.packer, msg, interface_status))

@@ -409,10 +409,11 @@ def main(demo=False):
     is_rhd = sm["driverMonitoringState"].isRHD
     frame_id = sm["narrowRoadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
-    if sm.frame % 60 == 0:
-      model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
+    model.lat_delay = get_lat_delay(params, sm["lateralDelay"].lateralDelay)
+    # dev's lat_delay source (the live lagd value) + the car's speed-scheduled crawl smoothing;
+    # lateralSmoothSeconds is 0 on every car but the Rivian angle harness, so this is dev's line elsewhere
     lat_smooth_seconds = get_lat_smooth_seconds(v_ego, CP.lateralSmoothSeconds)
-    lat_delay = model.lat_delay + lat_smooth_seconds
+    lat_delay = sm["lateralDelay"].lateralDelay + lat_smooth_seconds
     if sm.updated["extrinsicsCalibration"] and sm.seen['narrowRoadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["extrinsicsCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['narrowRoadCameraState'].sensor))]
