@@ -13,21 +13,14 @@ class CarInterface(CarInterfaceBase):
   RadarInterface = RadarInterface
 
   @staticmethod
-  def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
-    ret.brand = "rivian"
-
-    ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian)]
-
-    # GEN2 (2025+) doesn't have SCCM_WheelTouch on the bus
-    if 0x321 not in fingerprint[0]:
-      ret.flags |= RivianFlags.GEN2.value
-
-    # this branch requires the xnor extreme angle harness (announces 0x1310 on bus 1)
-    if 0x1310 in fingerprint[1]:
-      ret.flags |= RivianFlags.ANGLE_HARNESS.value
-    else:
-      ret.dashcamOnly = True
-
+  def _apply_angle_caps(ret: structs.CarParams):
+    # Everything angle-specific in CarParams lives here, so a base truck (no xnor extreme angle
+    # box: no 0x1310 on bus 1) can never inherit angle tuning by accident - it keeps the
+    # upcoming/dev values exactly. Idempotent (|=).
+    ret.flags |= RivianFlags.ANGLE_HARNESS.value
+    # unlock the angle channel on the panda: the tiered TX lists in rivian.h read this bit
+    # outside ALLOW_DEBUG, so angle works on release pandas
+    ret.safetyConfigs[0].safetyParam |= RivianSafetyFlags.ANGLE_CONTROL.value
     # angle plant responds faster than the torque plant it was measured on. Tuning only, revert this
     # commit alone if the steering starts to feel like it is leading the corner.
     ret.steerActuatorDelay = 0.1
@@ -38,6 +31,25 @@ class CarInterface(CarInterfaceBase):
     ret.lateralSmoothSeconds = 0.4
     ret.lateralCrawlHoldSpeed = 3.0  # ~7 mph: the model's crawl curvature turned the wheel 30-35 deg at stops (drive_helpers CrawlHold)
     ret.steerLimitTimer = 0.8
+
+  @staticmethod
+  def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
+    ret.brand = "rivian"
+
+    ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.rivian)]
+
+    # GEN2 (2025+) doesn't have SCCM_WheelTouch on the bus
+    if 0x321 not in fingerprint[0]:
+      ret.flags |= RivianFlags.GEN2.value
+
+    # dev's base values; a truck without the xnor box keeps them exactly
+    ret.steerActuatorDelay = 0.15
+    ret.steerLimitTimer = 0.4
+    # capability by live CAN: the xnor extreme angle harness announces 0x1310 on bus 1. A base
+    # harness is a valid torque config, never dashcam. The long flag is OR'd in independently
+    # below, so angle+long gives safetyParam 5.
+    if 0x1310 in fingerprint[1]:
+      CarInterface._apply_angle_caps(ret)
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
 
     # torque is the primary channel (xnor inversion): ext_controller derives the angle
