@@ -207,6 +207,14 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
       self.assertFalse(self._rx(make_msg(value, counter=2)))
       self.assertFalse(self.safety.get_controls_allowed())
 
+  def test_angle_meas_rx_check_only_with_angle_flag(self):
+    # 0x390 (measured angle) only feeds the angle checks. A base truck must not monitor it, or a slow or missing
+    # 0x390 would drop controls_allowed on a config that never uses it.
+    cfg = libsafety_py.libsafety.safety_a.setup.current_safety_config
+    addrs = {cfg.rx_checks[i].msg[0].addr for i in range(self.safety.get_rx_checks_len())}
+    angle = bool(self.SAFETY_PARAM & RivianSafetyFlags.ANGLE_CONTROL)
+    self.assertEqual(0x390 in addrs, angle)
+
   def test_toi_blip_freeze_resume(self):
     """The carcontroller freezes its rate-limiter memory through the 2-frame TOI blip and
     resumes at the pre-blip torque. The panda holds last torque through a tolerated

@@ -229,14 +229,21 @@ static safety_config rivian_init(uint16_t param) {
   static const CanMsg RIVIAN_ANGLE_LONG_TX_MSGS[] = {RIVIAN_ANGLE_TX_FRAGMENT, RIVIAN_BASE_TX_FRAGMENT, {0x160, 0, 5, .check_relay = true}, {0x162, 2, 8, .check_relay = true}};
 #endif
 
-  static const RxCheck rivian_rx_checks[] = {
-    {.msg = {{0x162, 0, 8, 50U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // VDM_AdasSts (stalk)
-    {.msg = {{0x208, 0, 8, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // ESP_Status (speed)
-    {.msg = {{0x150, 0, 7, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // VDM_PropStatus (gas pedal & 2nd speed)
-    {.msg = {{0x38f, 0, 6, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // iBESP2 (brakes)
-    {.msg = {{0x380, 0, 5, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_SystemStatus (driver torque)
+  #define RIVIAN_BASE_RX_CHECKS \
+    {.msg = {{0x162, 0, 8, 50U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* VDM_AdasSts (stalk) */ \
+    {.msg = {{0x208, 0, 8, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   /* ESP_Status (speed) */ \
+    {.msg = {{0x150, 0, 7, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   /* VDM_PropStatus (gas pedal & 2nd speed) */ \
+    {.msg = {{0x38f, 0, 6, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   /* iBESP2 (brakes) */ \
+    {.msg = {{0x380, 0, 5, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* EPAS_SystemStatus (driver torque) */ \
+    {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* ACM_Status (cruise state) */
+
+  // base trucks keep dev's RX list. 0x390 (EPAS_AdasStatus, measured angle) only feeds the angle checks, so it is
+  // monitored only with the angle flag: a base truck must not lose controls_allowed over a message it never uses
+  // (its 100 Hz rate is measured on Gen 1 only).
+  static const RxCheck rivian_rx_checks[] = {RIVIAN_BASE_RX_CHECKS};
+  static const RxCheck rivian_angle_rx_checks[] = {
+    RIVIAN_BASE_RX_CHECKS
     {.msg = {{0x390, 0, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_AdasStatus (measured angle)
-    {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACM_Status (cruise state)
   };
 
   rivian_prev_user_adas_request = 0U;
@@ -254,14 +261,14 @@ static safety_config rivian_init(uint16_t param) {
   const uint16_t FLAG_RIVIAN_LONG_CONTROL = 1U;
   const bool rivian_longitudinal = GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL);
   if (rivian_angle) {
-    ret = rivian_longitudinal ? BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS)
-                              : BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_TX_MSGS);
+    ret = rivian_longitudinal ? BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_LONG_TX_MSGS)
+                              : BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_TX_MSGS);
   } else if (rivian_longitudinal) {
     ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_LONG_TX_MSGS);
   }
 #else
   if (rivian_angle) {
-    ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_ANGLE_TX_MSGS);
+    ret = BUILD_SAFETY_CFG(rivian_angle_rx_checks, RIVIAN_ANGLE_TX_MSGS);
   }
 #endif
 
