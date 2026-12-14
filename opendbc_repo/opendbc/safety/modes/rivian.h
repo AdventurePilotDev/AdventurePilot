@@ -257,6 +257,8 @@ static safety_config rivian_init(uint16_t param) {
   const uint16_t FLAG_RIVIAN_ANGLE_CONTROL = 4U;
   const bool rivian_angle = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL);
 
+  // Deliberately asymmetric: openpilot longitudinal stays behind ALLOW_DEBUG (alpha long is a development-only
+  // toggle, as upstream), while the angle channel above is read on release pandas too.
 #ifdef ALLOW_DEBUG
   const uint16_t FLAG_RIVIAN_LONG_CONTROL = 1U;
   const bool rivian_longitudinal = GET_FLAG(param, FLAG_RIVIAN_LONG_CONTROL);

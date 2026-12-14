@@ -39,7 +39,7 @@ GearShifter = structs.CarState.GearShifter
 ANGLE_TX_ADDRS = {0x110, 0x100}
 
 
-def _fp(gen2=False, long_kit=False, xnor_box=False, dual_intercept=False):
+def _fp(gen2=False, long_kit=False, xnor_box=False):
   fp = {i: {} for i in range(8)}
   if not gen2:
     fp[0][0x321] = 7  # SCCM_WheelTouch
@@ -47,8 +47,6 @@ def _fp(gen2=False, long_kit=False, xnor_box=False, dual_intercept=False):
     fp[1][0x131a] = 8
   if xnor_box:
     fp[1][0x1310] = 8
-  if dual_intercept:
-    fp[4][0x390] = 7  # EPAS broadcasts visible via the ext intercept panda
   return fp
 
 
