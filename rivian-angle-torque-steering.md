@@ -1,11 +1,18 @@
 # Rivian Angle / Torque Steering - Driver Guide
 
-**Applies to:** Rivian R1T / R1S **with the angle-steering harness fitted**. On other vehicles, and on Rivians without the harness, none of these controls appear and the car steers with torque steering exactly as before.
+**Applies to:** Rivian R1T / R1S **with the angle-steering harness fitted**. On other vehicles, and on Rivians without the harness, none of these controls appear and the car steers with torque steering.
 
-**Where it has landed:**
+**Where it has landed:** first shipped on the `stg-a` line in `v2026.08.11-59`. From the mid-December 2026 update, `dev` and `dev-a` carry **the same code** and both support the angle harness: see "One branch for every harness" below. Not yet on `stg`, `rel` or `rel-a`.
 
-| Line | Source branch | Commits | First shipped in |
-| :---- | :---- | :---- | :---- |
+### New in the mid-December 2026 update (dev and dev-a)
+
+- **One branch for every harness.** `dev` and `dev-a` are now identical. The car checks at the start of each drive whether the angle harness is fitted and sets itself up to match.
+- **A new wheel icon on the comma 3 / 3X,** drawn like the comma 4's: it turns with the steering wheel, glows green (angle) or blue (torque) while engaged, fades to white when you take over, and dims when disengaged.
+- **A more patient hand-back** from torque to angle steering when you let go of the wheel.
+- **The car steers with what it has learned about itself** (its steer ratio and stiffness), and responds a little sooner into a corner.
+- **A calm wheel at crawling speed:** stopping behind a car no longer leaves the wheel turned, and pulling away no longer swings it side to side.
+
+---- | :---- | :---- | :---- |
 | `stg-a` (angle harness) | `stg-a-src` | `17d87aea3`, `77a21378a`, `a29373622`, `aeca4d34a` | `v2026.08.11-59` |
 
 Also on `dev-a`, the angle-harness development trunk. Angle steering needs the angle harness, so it is not on `stg`, `dev`, `rel` or `ap-dev`.
@@ -81,13 +88,24 @@ You should feel a continuous handover with no kink.
 
 ## 3. On-screen tap toggle (comma 3 and 3X)
 
-While MADS is **actively steering**, tap the on-screen **steering-wheel icon** to switch between angle and torque steering. The wheel icon tint reflects the current mode (it turns blue for torque steering).
+While MADS is **actively steering**, tap the **steering-wheel icon** at the top right of the on-road screen to switch between angle and torque steering.
 
-The tap only acts as an angle/torque toggle when **all** of these are true:
+From the mid-December 2026 update the icon is drawn like the comma 4's wheel. It turns with the steering wheel and its color shows the mode:
 
-- the "Rivian: Enable angle steering" switch is ON,  
-- **Experimental Mode is OFF** (with Experimental Mode on, the same icon still toggles Experimental Mode as usual), and  
+| Icon | Meaning |
+| :---- | :---- |
+| Green glow | Engaged, steering with angle. |
+| Blue glow | Engaged, steering with torque. |
+| Fading to white | You are overriding the steering. |
+| Dimmed white | Not engaged. |
+| No icon at all | The angle harness was not detected for this drive (see "One branch for every harness"). |
+
+The tap acts as an angle/torque toggle when **both** of these are true:
+
+- the "Rivian: Enable angle steering" switch is ON, and  
 - lateral control is currently active.
+
+(Experimental Mode no longer exists, so it no longer shares this icon.)
 
 Each switch asks you to **hold the wheel** to confirm, so the change only happens when you are in control. The choice resets to the default (angle steering) at the start of each drive.
 
@@ -139,11 +157,47 @@ The **settings switch** ("Rivian: Enable angle steering") and the **"Always-Torq
 
 The **on-screen wheel-tap toggle also works on comma 4**: tap the steering-wheel icon (bottom-left of the on-road screen) to run the same hold-to-confirm deactivate/reactivate flow described in section 3, with the same messages. The wheel icon tints blue in torque steering, same as on comma 3/3X.
 
-**One difference from comma 3/3X: on comma 4 the tap works regardless of Experimental Mode.** On comma 4 the wheel icon is display-only for Experimental (there is no shared Experimental button on the small screen - Experimental Mode is changed from the settings menu instead), so there is no icon to share and no need to gate the toggle. The tap acts as the angle/torque toggle whenever the master switch is ON and MADS is actively steering, whether Experimental Mode is on or off. (On comma 3/3X the same icon still doubles as the Experimental toggle, so there the wheel tap only switches angle/torque when Experimental Mode is off.)
+The tap acts as the angle/torque toggle whenever the master switch is ON and MADS is actively steering.
 
 ---
 
-## 5. "Take Control" warning in angle mode
+## 5. Handing back to angle steering when you let go
+
+When you put your hands on the wheel, the car shares the steering with you on torque. When you let go, it hands back to angle steering. From the mid-December 2026 update that hand-back is more patient, so the car no longer grabs the wheel back the moment you relax your grip:
+
+- A light resting hand counts as a hand on the wheel, even when the wheel's touch sensor misses it, and that reading is held for a second after it fades.
+- The car then waits for a full second with no hand detected before it hands back.
+- It does not hand back while the wheel is turned more than 25 degrees, so it does not take the wheel from you in the middle of a corner.
+
+---
+
+## 6. Learned steering, sooner response, and a calm wheel at crawling speed
+
+Also from the mid-December 2026 update, on angle steering:
+
+- **The car steers using what it has learned about itself.** openpilot learns the truck's steer ratio and stiffness while you drive. Angle steering now uses those learned figures to work out the wheel angle, instead of fixed factory figures. Every safety limit still uses the fixed figures, so the limits have not changed.
+- **A little sooner into a corner.** The starting estimate of the steering delay is now 0.1 s. The car keeps learning the real delay as you drive, so this is mostly a better first guess.
+- **A calm wheel at crawling speed.** Below about 7 mph (11 km/h), while the model's planned path is straight, the car holds the steering where it was instead of following the model's small left-right wobble. Before this, stopping behind a car could leave the wheel turned 30 degrees or more, and pulling away could swing it side to side. A real turn from a stop still steers normally, because the planned path then bends.
+
+---
+
+## 7. One branch for every harness
+
+From the mid-December 2026 update, `dev` and `dev-a` carry identical code. You can use either one, with any harness:
+
+| Harness | What the car does |
+| :---- | :---- |
+| comma harness only | Torque steering, exactly as `dev` did before. Stock cruise, unless you turn on openpilot longitudinal (see the update notice). |
+| Longitudinal harness | Torque steering and openpilot longitudinal, as before. |
+| Angle harness | Angle and torque steering with everything in this guide. |
+
+Before, `dev-a` would only drive with the angle harness, and on any other truck it fell back to dashcam mode.
+
+The car checks for the angle harness at the start of each drive. If the harness does not announce itself in time, that drive runs like a truck without it: torque steering, and **no wheel icon on the comma 3 / 3X**. If the icon is missing on a truck with the angle harness, that is the sign. It has happened in the past when the harness box failed to wake up, and leaving the truck fully off for about 25 minutes cleared it. If it keeps happening, please send the route ID.
+
+---
+
+## 8. "Take Control" warning in angle mode
 
 If the car is asking for more steering angle than it is allowed to deliver - a curve tighter than the steering envelope permits - you now get the standard **take control** prompt while in angle mode. Previously that warning was silent in angle mode: a curve past the limit gave you no prompt at all.
 
@@ -184,7 +238,7 @@ That is fixed, and the warning has been rebuilt properly from the angle channel'
 
 ---
 
-## Verification done before release
+## Verification done before the first release
 
 | Check | Result |
 | :---- | :---- |

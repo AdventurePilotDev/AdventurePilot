@@ -55,7 +55,7 @@ Do the setup with the car parked and both devices online. The cables guide is al
 
 ## Setting it up on the comma
 
-1. **Install the branch.** Change the comma's software branch to `dev` (torque steering) or `dev-a` (angle steering). Both are prebuilt, so the first start does not need to build anything.
+1. **Install the branch.** Change the comma's software branch to `dev` or `dev-a`. From the mid-December 2026 update the two carry the same code and work with any harness. Both are prebuilt, so the first start does not need to build anything.
 2. **Reboot the comma once more** after it finishes, so that the new Jetlink setting appears.
 3. **Turn Jetlink on**, with the car parked:
    - **On the device:** **Settings > Models > Jetlink**. Tap to step through **Off**, **USB** and **iOS**.

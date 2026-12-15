@@ -2,7 +2,7 @@
 
 **Build:** `stg-a` prebuilt `v2026.08.06-48` **Source commit:** `670f76fe9` - "Rivian: xnor torque-primary inversion on the stg-a platform" **Applies to:** Rivian R1T / R1S **fitted with the xnor extreme angle harness**. This build gates on that harness: without it the car is dashcam only and openpilot will not control the vehicle at all. Torque-only support on a standard comma harness is being worked on separately and is not part of this build.
 
-**Where it has landed:** the `stg-a-src` line (and its `stg-a` prebuilts from `v2026.08.06-48` onward) and the `dev-a` angle-harness development trunk. It needs the angle harness, so it is not on `stg`, `dev`, `rel` or `ap-dev`.
+**Where it has landed:** the `stg-a-src` line (and its `stg-a` prebuilts from `v2026.08.06-48` onward). From the mid-December 2026 update it is on both `dev` and `dev-a`, which now carry the same code and check for the angle harness at the start of each drive: without the harness the car steers with torque instead of going to dashcam. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md#7-one-branch-for-every-harness). Not yet on `stg`, `rel` or `rel-a`.
 
 ---
 
