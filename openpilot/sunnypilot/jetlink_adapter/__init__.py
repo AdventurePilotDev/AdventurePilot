@@ -120,15 +120,23 @@ def _adapter_class():
       # lat_action_t, long_action_t, v_ego, blendful), and stock's sixth
       # parameter is lat_smooth_seconds: handed straight through, blendful's
       # partial reached smooth_value() as the time constant and modeld died on
-      # the first frame above MIN_LAT_CONTROL_SPEED. The large model keeps
-      # stock's action path, smoothing included; blendful is the local
-      # bundle's
-      # modeld_v2 also passes lat_smooth_seconds (the car's crawl smoothing); it goes through as stock's sixth argument.
-      from openpilot.selfdrive.modeld.modeld import get_action_from_model
+      # the first frame above MIN_LAT_CONTROL_SPEED. So blendful never goes to
+      # stock: the large model keeps stock's action path, and Blendful's nudge
+      # goes on its raw curvature before the smoothing, as in modeld_v2's own
+      # get_action_from_model (idea from Gerrylum's EVPilotGo d2fc1974a).
+      # modeld_v2 also passes lat_smooth_seconds (the car's crawl smoothing).
+      from openpilot.selfdrive.controls.lib.drive_helpers import smooth_value
+      from openpilot.selfdrive.modeld.modeld import MIN_LAT_CONTROL_SPEED, get_action_from_model
 
       def action(model_output, prev_action, lat_action_t, long_action_t, v_ego, blendful=None, lat_smooth_seconds=0.0):
-        return get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                     0.0 if lat_smooth_seconds is None else lat_smooth_seconds)
+        lat_smooth = 0.0 if lat_smooth_seconds is None else lat_smooth_seconds
+        if blendful is None:
+          return get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, lat_smooth)
+        out = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego, 0.0)  # raw curvature
+        if v_ego > MIN_LAT_CONTROL_SPEED:
+          raw = out.desiredCurvature
+          out.desiredCurvature = float(smooth_value(raw + blendful(raw), prev_action.desiredCurvature, lat_smooth))
+        return out
       return action
 
     # The large model is comma's, so the stock parser, constants and action path
