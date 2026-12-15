@@ -19,7 +19,8 @@ Rivian harness.**
   without it: torque steering, and no steering-mode wheel icon on the comma 3 / 3X. On a truck with the
   angle harness, a missing icon is the sign. If it keeps happening, please send the route ID.
 - Tested on the bench with all three harnesses (comma, longitudinal, angle) and driven on the angle
-  harness before release.
+  harness before release. With only the comma harness it has been tested on the bench but not yet on
+  the road. If you drive with just the comma harness, please send a route ID and say how it went.
 
 Guide: [Rivian Angle / Torque Steering](https://github.com/AdventurePilotDev/AdventurePilot/blob/instructions/rivian-angle-torque-steering.md#7-one-branch-for-every-harness)
 
