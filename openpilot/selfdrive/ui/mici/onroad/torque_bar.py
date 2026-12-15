@@ -6,16 +6,17 @@ from collections import OrderedDict
 import numpy as np
 import raylib_nb as rl
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY
-from openpilot.selfdrive.ui.mici.onroad import blend_colors
+from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH, blend_colors
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 from openpilot.common.filter_simple import FirstOrderFilter
+from opendbc.car.rivian.values import RivianFlags
 
 # TODO: arc_bar_pts doesn't consider rounded end caps part of the angle span
-TORQUE_ANGLE_SPAN = 12.7  # degrees on the default 476 px camera view; narrower views beside the navigation panel scale down
+TORQUE_ANGLE_SPAN = 12.7  # degrees at screen width minus the side panel; narrower views beside the navigation panel scale down
 
 DEBUG = False
 
@@ -162,8 +163,19 @@ class TorqueBar(Widget):
     self._hidden = hidden
 
   def _update_state(self):
+    car_control = ui_state.sm['carControl']
+    actuators_output = ui_state.sm['carOutput'].actuatorsOutput
+    applied_torque = actuators_output.torque
+
     # torque line
-    if ui_state.sm['controlsState'].lateralControlState.which() in ('angleState', 'curvatureState'):
+    # angle controlled cars command no torque, and neither does Rivian while it steers on its angle
+    # channel under torque primary. show the lateral accel estimate there instead of a flat zero bar
+    steering_by_angle = ui_state.sm['controlsState'].lateralControlState.which() in ('angleState', 'curvatureState')
+    # the zero-torque heuristic only holds on angle-capable hardware; a torque-only truck
+    # at a zero crossing must keep its normal torque bar
+    cp = ui_state.CP
+    angle_capable = cp is not None and cp.brand == "rivian" and bool(cp.flags & RivianFlags.ANGLE_HARNESS)
+    if steering_by_angle or (angle_capable and car_control.latActive and actuators_output.torqueOutputCan == 0):
       controls_state = ui_state.sm['controlsState']
       car_state = ui_state.sm['carState']
       vehicle_parameters = ui_state.sm['vehicleParameters']
@@ -182,7 +194,7 @@ class TorqueBar(Widget):
 
       torque = (lateral_acceleration + accel_diff) / max_lateral_acceleration if car_control.latActive else 0.0
     else:
-      torque = -ui_state.sm['carOutput'].actuatorsOutput.torque
+      torque = -applied_torque
     self._torque_filter.update(float(np.clip(np.nan_to_num(torque), -1, 1)))
 
   def _render(self, rect: rl.Rectangle) -> None:
@@ -203,7 +215,8 @@ class TorqueBar(Widget):
     # draw curved line polygon torque bar
     torque_line_radius = 1200 * self._scale
     top_angle = -90
-    torque_bg_angle_span = line_alpha * TORQUE_ANGLE_SPAN * min(1.0, rect.width / (476 * self._scale))
+    view_width = gui_app.width - SIDE_PANEL_WIDTH if self._scale == 1.0 else 476 * self._scale
+    torque_bg_angle_span = line_alpha * TORQUE_ANGLE_SPAN * min(1.0, rect.width / view_width)
     torque_start_angle = top_angle - torque_bg_angle_span / 2
     torque_end_angle = top_angle + torque_bg_angle_span / 2
     # centerline radius & center (you already have these values)
@@ -232,12 +245,12 @@ class TorqueBar(Widget):
     # fade to orange as we approach max torque
     start_color = blend_colors(
       rl.Color(255, 255, 255, int(255 * 0.9 * line_alpha)),
-      rl.Color(255, 200, 0, int(255 * line_alpha)),  # yellow
+      rl.Color(255, 115, 0, int(255 * line_alpha)),  # orange
       max(0, abs(self._torque_filter.x) - 0.75) * 4,
     )
     end_color = blend_colors(
       rl.Color(255, 255, 255, int(255 * 0.9 * line_alpha)),
-      rl.Color(255, 115, 0, int(255 * line_alpha)),  # orange
+      rl.Color(255, 200, 0, int(255 * line_alpha)),  # yellow
       max(0, abs(self._torque_filter.x) - 0.75) * 4,
     )
 

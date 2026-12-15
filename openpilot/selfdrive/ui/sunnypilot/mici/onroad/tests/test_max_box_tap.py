@@ -79,6 +79,10 @@ def _hud(model_on=True, showing_for=None, clock_now=100.0):
   hud.is_cruise_set = True
   hud._engaged = True
   hud._can_draw_top_icons = True
+  # the angle layer's wheel tap, which shares the press and release handlers
+  hud._wheel_hit_rect = None
+  hud._angle_tap_armed = False
+  hud._angle_tap_consumed = False
   hud._max_tap_armed = False
   hud._max_was_showing = False
   hud._hud_tap_consumed = False
@@ -193,6 +197,20 @@ def test_press_on_the_box_released_elsewhere_does_nothing(clock, drive):
   hud = _hud(showing_for=1.0)
   _tap(hud, press=ON_BOX, release=OFF_BOX)
   assert _model_on(hud)
+  assert not hud.hud_tap_consumed()
+
+
+def test_wheel_wins_where_the_targets_touch(clock, drive, monkeypatch):
+  # a press inside both the wheel and the MAX box flips the angle/torque request only, and is reported
+  # through the wheel's own hook, so the road view still skips its go-home action
+  hud = _hud(showing_for=1.0)
+  hud._params = DictParams(RivianForceTorqueSteerReq=False)
+  hud._wheel_hit_rect = rl.Rectangle(0, 140, 100, 100)
+  monkeypatch.setattr(HudRendererSP, "_torque_toggle_ctx", lambda self: True)
+  _tap(hud, press=MousePos(50, 145))
+  assert _model_on(hud)
+  assert hud._params.values["RivianForceTorqueSteerReq"] is True
+  assert hud.angle_tap_consumed()
   assert not hud.hud_tap_consumed()
 
 

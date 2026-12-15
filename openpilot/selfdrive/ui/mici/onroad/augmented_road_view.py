@@ -121,14 +121,14 @@ class BookmarkIcon(Widget):
       # Store relative position within widget
       self._swipe_start_x = mouse_event.pos.x
       self._swipe_current_x = mouse_event.pos.x
-      self._is_swiping = True
+      self._is_swiping = abs(self._rect.x) < 1  # not while the camera page is sliding
       self._is_swiping_left = False
       self._swipe_expired = False
 
     elif mouse_event.left_down and self._is_swiping:
       self._swipe_current_x = mouse_event.pos.x
       swipe_offset = self._swipe_start_x - self._swipe_current_x
-      self._is_swiping_left = swipe_offset > 0
+      self._is_swiping_left = swipe_offset > 6  # a thumb roll isn't a bookmark swipe
       if self._is_swiping_left:
         self._interacting = True
         if self._state == BookmarkState.HIDDEN and not self._swipe_expired:
@@ -219,9 +219,12 @@ class AugmentedRoadView(CameraView):
       self._offroad_sublabel.set_text("to use sunnypilot")
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
-    # Don't trigger the go-home click if the bookmark swipe or a HUD tap (the MAX box Use Legacy (Chill)
-    # Speed Control switch) consumed this touch.
-    if not self._bookmark_icon.interacting() and not self._hud_renderer.hud_tap_consumed():
+    # Don't trigger the go-home click if the bookmark swipe or a HUD tap consumed this touch: the wheel icon
+    # (angle/torque toggle) or the MAX box (Use Legacy (Chill) Speed Control switch). Both are read every time,
+    # as each clears when read.
+    angle_tap = self._hud_renderer.angle_tap_consumed()
+    hud_tap = self._hud_renderer.hud_tap_consumed()
+    if not self._bookmark_icon.interacting() and not angle_tap and not hud_tap:
       super()._handle_mouse_release(mouse_pos)
 
   def _render(self, rect: rl.Rectangle):
@@ -281,9 +284,8 @@ class AugmentedRoadView(CameraView):
     self._alert_renderer.render(self._content_rect)
     self._hud_renderer.render(self._content_rect)
 
-    if not show_navigation:
-      self._confidence_ball.set_hidden(alert_to_render is not None and not not_animating_out)
-      self._confidence_ball.render(self._content_rect)
+    self._confidence_ball.set_hidden(show_navigation or (alert_to_render is not None and not not_animating_out))
+    self._confidence_ball.render(self._content_rect)
 
     # Draw fake rounded border
     rl.draw_rectangle_rounded_lines_ex(self._content_rect, 0.2 * 1.02, 10, 50, rl.BLACK)

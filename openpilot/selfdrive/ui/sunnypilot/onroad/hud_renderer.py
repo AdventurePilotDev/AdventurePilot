@@ -11,12 +11,14 @@ from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
 from openpilot.selfdrive.ui.sunnypilot.onroad.lane_centering_indicator import LaneCenteringIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.lateral_mode import lateral_mode
 from openpilot.selfdrive.ui.sunnypilot.onroad.rocket_fuel import RocketFuel
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.smart_cruise_control import SmartCruiseControlRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.turn_signal import TurnSignalController
 from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAlertsRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.steering_mode_button import SteeringModeButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.model_speed_button import ModelSpeedButton, MODEL_OFF_COLOR, MODEL_OFF_DIM_COLOR
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
@@ -40,6 +42,7 @@ class HudRendererSP(HudRenderer):
     self.speed_renderer = SpeedRenderer()
     self.lane_centering_indicator = LaneCenteringIndicator()
     self._torque_bar = TorqueBar(scale=3.0, always=True)
+    self.steering_mode_button = SteeringModeButton()
     self.model_speed_button = ModelSpeedButton()
     self._set_speed_rect: rl.Rectangle | None = None
 
@@ -60,6 +63,7 @@ class HudRendererSP(HudRenderer):
 
     super()._update_state()
     self.road_name_renderer.update()
+    lateral_mode.update()
     self.speed_limit_renderer.update()
     self.smart_cruise_control_renderer.update()
     self.turn_signal_controller.update()
@@ -137,8 +141,9 @@ class HudRendererSP(HudRenderer):
     )
 
   def user_interacting(self) -> bool:
-    # the road view skips its own tap action (the sidebar) while the MAX box is pressed
-    return self.model_speed_button.visible() and self.model_speed_button.is_pressed
+    # the road view skips its own tap action (the sidebar) while the steering-mode wheel or the MAX box is pressed
+    return ((self.steering_mode_button.visible() and self.steering_mode_button.is_pressed) or
+            (self.model_speed_button.visible() and self.model_speed_button.is_pressed))
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     self.speed_renderer.render(rect)
@@ -165,3 +170,6 @@ class HudRendererSP(HudRenderer):
     self.turn_signal_controller.render(rect)
     self.circular_alerts_renderer.render(rect)
     self.rocket_fuel.render(rect, ui_state.sm)
+
+    if self.steering_mode_button.visible():
+      self.steering_mode_button.render(self.steering_mode_button.place(rect))

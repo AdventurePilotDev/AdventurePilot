@@ -1,0 +1,98 @@
+# Auto-bench: when Build Prebuilt (ARM) publishes upcoming/<x>-pre, the 3X benches it in all three harness lanes and
+# posts bench/angle, bench/stock and bench/long (plus informational bench/stock-alpha on torque branches) on the
+# source commit. Lives at .github/workflows/bench.yaml on dev-src (workflow_run always runs the default branch's copy,
+# so a pushed branch can't change what runs on the 3X). Design: AdventurePilot-Dev:bench docs/auto_bench.md.
+name: Bench (3X)
+
+on:
+  workflow_run:
+    workflows: ["Build Prebuilt (ARM)"]
+    types: [completed]
+    branches: ['upcoming/**']
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'source branch (upcoming/dev, upcoming/dev-a, ...); its -pre prebuilt is benched'
+        required: true
+      sha:
+        description: 'full source commit the prebuilt was built from (statuses are posted here)'
+        required: true
+
+permissions: {}
+
+jobs:
+  bench:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'upcoming/'))
+    runs-on: [bench]
+    permissions:
+      statuses: write
+    # one bench per branch at a time; a newer build of the same branch replaces a queued (not a running) one.
+    # Never cancel a running pass: it swaps /data/openpilot. The single runner serializes branches.
+    concurrency:
+      group: bench-${{ github.event.workflow_run.head_branch || inputs.branch }}
+      cancel-in-progress: false
+    timeout-minutes: 480
+    env:
+      BR: ${{ github.event.workflow_run.head_branch || inputs.branch }}
+      SHA: ${{ github.event.workflow_run.head_sha || inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Mark bench statuses pending
+        run: |
+          set -eu
+          case "$BR" in upcoming/*) ;; *) echo "not an upcoming branch: $BR"; exit 1;; esac
+          echo "$SHA" | grep -qE '^[0-9a-f]{40}$' || { echo "bad sha: $SHA"; exit 1; }
+          ctx="angle stock long"; case "$BR" in *-a) ;; *) ctx="$ctx stock-alpha";; esac
+          echo "CONTEXTS=$ctx" >> "$GITHUB_ENV"
+          for c in $ctx; do
+            curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+              -d "{\"state\":\"pending\",\"context\":\"bench/$c\",\"description\":\"3X bench queued/running\",\"target_url\":\"$RUN_URL\"}" >/dev/null
+          done
+
+      - name: Check out the bench harness
+        uses: actions/checkout@v4
+        with:
+          repository: AdventurePilotDev/AdventurePilot-Dev
+          ref: bench
+          ssh-key: ${{ secrets.BENCH_HARNESS_KEY }}
+          path: harness
+          clean: true
+          lfs: false
+
+      - name: Bench on the 3X
+        run: bash harness/ci/bench_ci.sh "$BR" "$SHA" "$RUNNER_TEMP/bench-out"
+
+      - name: Post bench statuses
+        if: always()
+        run: |
+          set -u
+          OUT="$RUNNER_TEMP/bench-out"; R="$OUT/results.env"
+          outcome=$(sed -n 's/^OUTCOME=//p' "$R" 2>/dev/null)
+          reason=$(sed -n 's/^REASON="\(.*\)"$/\1/p' "$R" 2>/dev/null | cut -c1-120 | tr -d '\\"')
+          for c in $CONTEXTS; do
+            v=$(sed -n "s/^${c//-/_}=//p" "$R" 2>/dev/null)
+            case "$outcome:$v" in
+              done:PASS)   st=success; d="PASS";;
+              done:FAIL)   st=failure; d="FAIL (see the job summary)";;
+              superseded:*) st=error;  d="superseded: ${reason:-a newer build}";;
+              *)           st=error;   d="bench error: ${reason:-job failed or was cancelled}";;
+            esac
+            curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+              -d "{\"state\":\"$st\",\"context\":\"bench/$c\",\"description\":\"$d\",\"target_url\":\"$RUN_URL\"}" >/dev/null || true
+          done
+          cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no bench summary (job failed early)" >> "$GITHUB_STEP_SUMMARY"
+          [ "$outcome" = done ] || [ "$outcome" = superseded ]
+
+      - name: Upload scorecards (no rlogs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-scorecards-${{ github.run_id }}
+          path: ${{ runner.temp }}/bench-out/scorecards/
+          if-no-files-found: ignore
+          retention-days: 30
