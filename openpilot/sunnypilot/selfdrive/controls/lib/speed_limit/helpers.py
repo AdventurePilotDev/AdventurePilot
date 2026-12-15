@@ -29,10 +29,11 @@ def set_speed_limit_assist_availability(CP: car.CarParams, CP_SP: custom.CarPara
 
   is_release = params.get_bool("IsReleaseSpBranch")
   disallow_in_release = CP.brand == "tesla" and is_release
-  always_disallow = CP.brand == "rivian"
   allowed = True
 
-  if disallow_in_release or always_disallow:
+  # Rivian is allowed with openpilot longitudinal (issue #23): Assist runs in cap mode there, see SpeedLimitAssist.
+  # Without openpilot longitudinal the check below blocks it, as on any car whose cruise speed the PCM owns.
+  if disallow_in_release:
     allowed = False
 
   if not CP.openpilotLongitudinalControl and CP_SP.pcmCruiseSpeed:

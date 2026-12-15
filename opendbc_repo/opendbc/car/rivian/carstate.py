@@ -6,6 +6,7 @@ from opendbc.car.rivian.torque_rt import refused_torque_parser
 from opendbc.car.rivian.values import DBC, GEAR_MAP, RivianFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
+from opendbc.sunnypilot.car.rivian.speed_limit import CameraSpeedLimit
 
 GearShifter = structs.CarState.GearShifter
 
@@ -38,6 +39,8 @@ class CarState(CarStateBase, CarStateExt):
     self.toi_active = False
     # set by the controller: the EPAS has been ignoring our torque and releasing the request did not bring it back
     self.toi_dropout_warn = False
+    # the speed limit the truck's camera shows on the dash, held through blanks (see speed_limit.py)
+    self.camera_speed_limit = CameraSpeedLimit()
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -145,6 +148,11 @@ class CarState(CarStateBase, CarStateExt):
     self.hands_on_level = int(cp.vl["EPAS_SystemStatus"]["EPAS_HandsOnLevel"])
     self.torque_tx_refused = len(cp_refused.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"]) > 0
 
+    # Speed limit read by the truck's camera, the "car" source for the speed limit settings
+    tsr = cp_adas.vl["ACM_tsrCmd"]
+    ret_sp.speedLimit = self.camera_speed_limit.update(tsr["ACM_tsrSpdDisClsMain"], tsr["ACM_tsrStatus"], conversion, ret.vEgo,
+                                                       ret.gearShifter == GearShifter.park, ret.steeringAngleDeg)
+
     CarStateExt.update_ext(self, ret, can_parsers)
 
     return ret, ret_sp
@@ -153,7 +161,8 @@ class CarState(CarStateBase, CarStateExt):
   def get_can_parsers(CP, CP_SP):
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 0),
-      Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
+      # ACM_tsrCmd (camera speed limit) is optional: NaN frequency, so a truck that does not send it keeps canValid
+      Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_tsrCmd", float('nan'))], 1),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       Bus.main: refused_torque_parser(DBC[CP.carFingerprint][Bus.pt]),
       **CarStateExt.get_parser(CP, CP_SP),
