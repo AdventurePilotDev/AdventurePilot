@@ -74,3 +74,38 @@ LAT_SMOOTH_BP = [2.0, 8.0]  # m/s
 
 def get_lat_smooth_seconds(v_ego: float, max_seconds: float) -> float:
   return float(np.interp(v_ego, LAT_SMOOTH_BP, [max_seconds, 0.0]))
+
+
+# Crawl hold, driven per-car by CarParams.lateralCrawlHoldSpeed (0 => off, so other cars are unchanged).
+# Below that speed a model's curvature request is mostly noise: on the R1 with Chronos 1.1 it swings by
+# +-0.03-0.05 (30-100 deg of wheel on an angle car) while the model's own planned path stays within 0.1 m of
+# straight, so the wheel ends up turned at a stop and swings side to side on the pull-away. While the planned
+# path is straight, hold the curvature the command had when speed fell below the hold speed. A path that bends
+# (a turn from a stop) passes the model straight through, and the hold follows it.
+CRAWL_STRAIGHT_Y = 0.3  # m, |planned lateral offset| at min(10 m, end of plan) that still counts as straight
+CRAWL_PLAN_X = 10.0  # m
+CRAWL_MIN_PLAN_X = 3.0  # m, a plan shorter than this (stopping) has no direction to follow: hold
+
+
+def plan_is_straight(plan_x: np.ndarray, plan_y: np.ndarray) -> bool:
+  if plan_x[-1] < CRAWL_MIN_PLAN_X:
+    return True
+  return bool(abs(np.interp(min(CRAWL_PLAN_X, plan_x[-1]), plan_x, plan_y)) < CRAWL_STRAIGHT_Y)
+
+
+class CrawlHold:
+  def __init__(self):
+    self.hold: float | None = None
+
+  def update(self, curvature: float, prev_curvature: float, v_ego: float, plan_x: np.ndarray, plan_y: np.ndarray,
+             hold_speed: float, lat_active: bool) -> float:
+    """curvature: this frame's request (already smoothed); prev_curvature: last frame's output."""
+    if hold_speed <= 0.0 or not lat_active or v_ego >= hold_speed:
+      self.hold = None
+      return curvature
+    if self.hold is None:
+      self.hold = prev_curvature
+    if plan_is_straight(plan_x, plan_y):
+      return self.hold
+    self.hold = curvature
+    return curvature

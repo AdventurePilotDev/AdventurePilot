@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""stg-a inversion branch harness tests.
+"""Unified-branch harness tests.
 
-This branch requires the xnor extreme angle harness (0x1310): without it the car is
-dashcamOnly. Torque is the primary control type (xnor inversion); the angle channel
-is derived from curvature in ext_controller. Single panda, angle TX on bus 0 only.
+One build serves every Rivian harness: a truck with no 0x1310 (no xnor extreme angle box) runs
+torque exactly as upcoming/dev does - never dashcam - and a truck with the box gets the angle
+channel on top. Torque is the primary control type (xnor inversion) in both; the angle channel is
+derived from curvature in ext_controller. Single panda, angle TX on bus 0 only.
 """
 import math
 import unittest
@@ -23,8 +24,11 @@ from opendbc.car.rivian.ext_controller import TOI_CLEAR_LATCH_FRAMES, TOI_CLEAR_
 from opendbc.car.rivian.ext_controller import TOI_DROPOUT_FRAMES, TOI_DROPOUT_WARN_FRAMES, TOI_DROPOUT_WARN_HOLD_FRAMES, TOI_START_FRAMES
 from opendbc.car.rivian.ext_controller import (TORQUE_PREARM_ABORT_LOCKOUT, TORQUE_PREARM_EXIT_FRAC, TORQUE_PREARM_MAX_FRAMES,
                                                TORQUE_PREARM_MIN_HOLD)
+from opendbc.car.rivian.ext_controller import HANDS_OFF_EXIT_FRAMES, HANDOFF_MAX_ANGLE_DEG, PRESENCE_TORQUE_THRESHOLD, PANDA_STEP_MARGIN
+from opendbc.car.lateral import get_max_angle_delta_vm
 from opendbc.car.rivian.interface import CarInterface
-from opendbc.car.rivian.values import CAR, DBC, CarControllerParams, RivianFlags
+from opendbc.car.rivian.torque_rt import TorqueRtLimiter, TORQUE_RT_MAX_DELTA, refused_torque_parser
+from opendbc.car.rivian.values import CAR, DBC, CarControllerParams, RivianFlags, RivianSafetyFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
@@ -35,7 +39,7 @@ GearShifter = structs.CarState.GearShifter
 ANGLE_TX_ADDRS = {0x110, 0x100}
 
 
-def _fp(gen2=False, long_kit=False, xnor_box=False, dual_intercept=False):
+def _fp(gen2=False, long_kit=False, xnor_box=False):
   fp = {i: {} for i in range(8)}
   if not gen2:
     fp[0][0x321] = 7  # SCCM_WheelTouch
@@ -43,8 +47,6 @@ def _fp(gen2=False, long_kit=False, xnor_box=False, dual_intercept=False):
     fp[1][0x131a] = 8
   if xnor_box:
     fp[1][0x1310] = 8
-  if dual_intercept:
-    fp[4][0x390] = 7  # EPAS broadcasts visible via the ext intercept panda
   return fp
 
 
@@ -53,12 +55,21 @@ def _get_cp(**kwargs):
 
 
 class TestHarnessDetection(unittest.TestCase):
-  def test_no_angle_harness_is_dashcam(self):
+  def test_no_angle_harness_is_torque(self):
+    # the unification invariant: a truck with no 0x1310 is a valid torque config, never dashcam,
+    # and keeps upcoming/dev's values exactly (no angle tuning leaks in)
     for cfg in (dict(), dict(long_kit=True), dict(gen2=True)):
       with self.subTest(cfg=cfg):
         cp = _get_cp(**cfg)
-        self.assertTrue(cp.dashcamOnly)
+        self.assertFalse(cp.dashcamOnly)
+        self.assertEqual(cp.steerControlType, structs.CarParams.SteerControlType.torque)
         self.assertFalse(cp.flags & RivianFlags.ANGLE_HARNESS)
+        self.assertFalse(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL)
+        self.assertFalse(cp.steerAtStandstill)
+        self.assertAlmostEqual(cp.lateralSmoothSeconds, 0.0, places=5)
+        self.assertAlmostEqual(cp.lateralCrawlHoldSpeed, 0.0, places=5)
+        self.assertAlmostEqual(cp.steerActuatorDelay, 0.15, places=5)
+        self.assertAlmostEqual(cp.steerLimitTimer, 0.4, places=5)
 
   def test_xnor_box_unlocks_angle(self):
     for cfg in (dict(xnor_box=True), dict(gen2=True, xnor_box=True)):
@@ -68,8 +79,20 @@ class TestHarnessDetection(unittest.TestCase):
         # torque stays the primary control type (xnor inversion)
         self.assertEqual(cp.steerControlType, structs.CarParams.SteerControlType.torque)
         self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+        self.assertTrue(cp.safetyConfigs[0].safetyParam & RivianSafetyFlags.ANGLE_CONTROL)
         self.assertTrue(cp.steerAtStandstill)
         self.assertAlmostEqual(cp.lateralSmoothSeconds, 0.4, places=5)
+        self.assertAlmostEqual(cp.lateralCrawlHoldSpeed, 3.0, places=5)
+        self.assertAlmostEqual(cp.steerActuatorDelay, 0.1, places=5)
+        self.assertAlmostEqual(cp.steerLimitTimer, 0.8, places=5)
+
+  def test_angle_plus_long_safety_param(self):
+    # the long flag is OR'd in independently of the angle helper, so angle+long gives param 5
+    cp = CarInterface.get_params(CAR.RIVIAN_R1, _fp(xnor_box=True), [], alpha_long=True, is_release=False, docs=False)
+    self.assertTrue(cp.flags & RivianFlags.ANGLE_HARNESS)
+    self.assertTrue(cp.openpilotLongitudinalControl)
+    self.assertEqual(cp.safetyConfigs[0].safetyParam,
+                     RivianSafetyFlags.LONG_CONTROL.value | RivianSafetyFlags.ANGLE_CONTROL.value)
 
   def test_single_safety_config(self):
     cp = _get_cp(xnor_box=True)
@@ -80,11 +103,16 @@ class TestHarnessDetection(unittest.TestCase):
     self.assertTrue(_get_cp(gen2=True).flags & RivianFlags.GEN2)
 
   def test_long_kit_detection_sp(self):
-    for long_kit in (False, True):
-      cp = _get_cp(long_kit=long_kit)
-      cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, _fp(long_kit=long_kit), [], alpha_long=False, is_release_sp=False, docs=False)
-      self.assertEqual(bool(cp_sp.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE), long_kit)
-      self.assertEqual(cp.alphaLongitudinalAvailable, long_kit)
+    # Gen 1 is eligible for alpha long on any harness (upstream opendbc #3805); on Gen 2 only the kit makes it available
+    for gen2 in (False, True):
+      for long_kit in (False, True):
+        with self.subTest(gen2=gen2, long_kit=long_kit):
+          cp = _get_cp(gen2=gen2, long_kit=long_kit)
+          cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, _fp(gen2=gen2, long_kit=long_kit), [], alpha_long=False,
+                                             is_release_sp=False, docs=False)
+          self.assertEqual(bool(cp_sp.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE), long_kit)
+          self.assertEqual(cp.alphaLongitudinalAvailable, long_kit or not gen2)
+          self.assertFalse(cp.openpilotLongitudinalControl)  # alpha_long off: never on
 
 
 def _mock_cs(cp, gen2=False, v_ego=10.0, eac_status=1):
@@ -284,12 +312,12 @@ class TestExternalController(unittest.TestCase):
       return cp
     r1s, r1t = ExternalController(cp_for("7PDS" + "0" * 13)), ExternalController(cp_for("7FCT" + "0" * 13))
     for erc in (r1s, r1t):
-      self.assertAlmostEqual(erc.VM.l, 3.08, places=5)  # the panda-matched limits never see the VIN
+      self.assertAlmostEqual(erc.VM_safety.l, 3.08, places=5)  # the panda-matched limits never see the VIN
     # an R1S asks for exactly the angle it always did
     for v in (5.0, 20.0, 35.0):
-      self.assertEqual(r1s.VM_cmd.get_steer_from_curvature(0.01, v, 0.0), r1s.VM.get_steer_from_curvature(0.01, v, 0.0))
+      self.assertEqual(r1s.VM.get_steer_from_curvature(0.01, v, 0.0), r1s.VM_safety.get_steer_from_curvature(0.01, v, 0.0))
     # an R1T asks for the longer car's angle, about 3.45 / 3.08 more at low speed
-    ratio = r1t.VM_cmd.get_steer_from_curvature(0.01, 5.0, 0.0) / r1t.VM.get_steer_from_curvature(0.01, 5.0, 0.0)
+    ratio = r1t.VM.get_steer_from_curvature(0.01, 5.0, 0.0) / r1t.VM_safety.get_steer_from_curvature(0.01, 5.0, 0.0)
     self.assertAlmostEqual(ratio, 3.45 / 3.08, delta=0.01)
 
   def test_torque_only_pinning(self):
@@ -682,6 +710,127 @@ class TestMakeBeforeBreakHandoff(unittest.TestCase):
     self.assertEqual(erc.prearm_abort_lockout, 0)
 
 
+def _curv_for_angle(erc, deg, v_ego):
+  # inverse of the conversion in ExternalController.update(); linear in curvature at roll = 0
+  per_unit = erc.VM.get_steer_from_curvature(1.0, v_ego, 0.0)
+  return -math.radians(deg) / per_unit
+
+
+def _enter_torque(erc, v_ego=2.0, angle=0.0, curvature=0.0):
+  # driver grabs the wheel: sustained torsion above the 4.0 Nm hands-on threshold
+  erc.update(_cs_frame(v_ego=v_ego, angle=angle, eac_status=2), True, _actuators(curvature=curvature))
+  for _ in range(15):
+    erc.update(_cs_frame(v_ego=v_ego, angle=angle, torque=6.0, pressed=True, eac_status=2), True, _actuators(curvature=curvature))
+  assert erc.torque_active
+
+
+class TestLiveVehicleModel(unittest.TestCase):
+  def test_live_params_move_the_conversion_model_only(self):
+    # the learned plant must reach the curvature -> angle conversion, and must NOT reach the model the
+    # limiters use: those have to keep agreeing with panda's fixed safety model or a rejected 0x110
+    # leaves a counter gap and the EPAS faults AngleControlCntr
+    cp = _get_cp(xnor_box=True)
+    controller = CarController({Bus.pt: "rivian_primary_actuator"}, cp, structs.CarParamsSP())
+    erc = controller.erc
+    self.assertIsNot(erc.VM, erc.VM_safety)
+    safety_before = (erc.VM_safety.sR, erc.VM_safety.cF, erc.VM_safety.cR)
+
+    controller.update_live_params(0.0, 0.0, 1.4, 18.0)
+
+    self.assertAlmostEqual(erc.VM.sR, 18.0)
+    self.assertEqual((erc.VM_safety.sR, erc.VM_safety.cF, erc.VM_safety.cR), safety_before)
+    self.assertNotEqual((erc.VM.cF, erc.VM.cR), (erc.VM_safety.cF, erc.VM_safety.cR))
+
+  def test_live_params_are_clamped_like_controlsd(self):
+    # paramsd can publish zero/garbage before it converges; match the max(_, 0.1) controlsd applies
+    cp = _get_cp(xnor_box=True)
+    controller = CarController({Bus.pt: "rivian_primary_actuator"}, cp, structs.CarParamsSP())
+    controller.update_live_params(0.0, 0.0, 0.0, 0.0)
+    self.assertAlmostEqual(controller.erc.VM.sR, 0.1)
+
+  def test_the_emitted_angle_stays_inside_pandas_step_limit(self):
+    # This is the one that matters. Calling the limiter helpers with VM_safety by hand proves nothing,
+    # because it never touches the model the controller itself reaches for. Drive real frames with the
+    # learned plant pushed well away from the nominal spec, and check the angle actually emitted never
+    # steps further in one frame than panda's fixed model allows. A limiter left on the learned model
+    # gets a rejected 0x110, a counter gap, and an EPAS AngleControlCntr fault.
+    v_ego = 10.0
+    erc = ExternalController(_get_cp(xnor_box=True))
+    erc.VM.update_params(1.4, 30.0)
+    limit = get_max_angle_delta_vm(v_ego, erc.VM_safety, CarControllerParams) * PANDA_STEP_MARGIN
+
+    curv = _curv_for_angle(erc, 200.0, v_ego)  # hard demand, so the limiter is what binds
+    # engage the angle channel: EPAS ready on the first lat_active frame, then EAC goes active
+    erc.update(_cs_frame(v_ego=v_ego, eac_status=1), True, _actuators(curvature=curv))
+    prev = erc.apply_angle_last
+    worst = 0.0
+    angle_frames = 0
+    for _ in range(200):
+      erc.update(_cs_frame(v_ego=v_ego, eac_status=2), True, _actuators(curvature=curv))
+      angle_frames += erc.angle_active
+      worst = max(worst, abs(erc.apply_angle_last - prev))
+      prev = erc.apply_angle_last
+
+    self.assertEqual(angle_frames, 200, "never got into angle mode, so this proves nothing")
+    self.assertGreater(worst, 0.0, "the angle never moved, so this proves nothing")
+    self.assertLessEqual(worst, limit + 1e-6)
+
+
+class TestHandbackHysteresis(unittest.TestCase):
+  def test_handback_waits_for_the_full_hands_off_dwell(self):
+    # the capacitive sensor dropping is not enough on its own: a full second clear of hands-on and
+    # of the light-touch presence latch is required before the angle servo takes the wheel back
+    erc = ExternalController(_get_cp(xnor_box=True))
+    _enter_torque(erc)
+    frames = 0
+    for _ in range(HANDS_OFF_EXIT_FRAMES * 3):
+      erc.update(_cs_frame(v_ego=2.0, eac_status=1), True, _actuators())
+      frames += 1
+      if not erc.torque_active:
+        break
+    self.assertFalse(erc.torque_active)
+    self.assertGreaterEqual(frames, HANDS_OFF_EXIT_FRAMES)
+
+  def test_light_torsion_holds_torque_indefinitely(self):
+    # hands sliding on the wheel: torsion well below the 4.0 Nm hands-on test, so hands_on is False,
+    # but the presence latch keeps hands_off_frames pinned and we stay in cooperative torque
+    erc = ExternalController(_get_cp(xnor_box=True))
+    _enter_torque(erc)
+    light = PRESENCE_TORQUE_THRESHOLD * 2.0
+    for _ in range(HANDS_OFF_EXIT_FRAMES * 5):
+      erc.update(_cs_frame(v_ego=2.0, torque=light, eac_status=1), True, _actuators())
+    self.assertFalse(erc.hands_on)
+    self.assertTrue(erc.torque_active)
+    self.assertEqual(erc.hands_off_frames, 0)
+
+  def test_no_handback_beyond_the_angle_cap(self):
+    # at crawl speed the EPAS envelope is 500 deg, so it constrains nothing; the absolute cap is what
+    # stops the servo grabbing the wheel back mid-corner
+    v_ego = 2.0
+    beyond = HANDOFF_MAX_ANGLE_DEG + 15.0
+    erc = ExternalController(_get_cp(xnor_box=True))
+    curv = _curv_for_angle(erc, beyond, v_ego)
+    _enter_torque(erc, v_ego=v_ego, angle=beyond, curvature=curv)
+    # Watch every frame, not just the last one. Checking torque_active only at the end passes even
+    # with the cap removed, because the EAC fallback puts us back into torque a few frames after a
+    # handback, so the end state looks identical either way.
+    handed_back = False
+    for _ in range(HANDS_OFF_EXIT_FRAMES * 3):
+      erc.update(_cs_frame(v_ego=v_ego, angle=beyond, eac_status=1), True, _actuators(curvature=curv))
+      handed_back = handed_back or not erc.torque_active
+    # gap is zero and the dwell is long past: only the cap is holding us in torque
+    self.assertGreaterEqual(erc.hands_off_frames, HANDS_OFF_EXIT_FRAMES)
+    self.assertFalse(handed_back, "angle servo took the wheel back beyond the handback angle cap")
+    # unwind inside the cap and the handback goes through
+    within = HANDOFF_MAX_ANGLE_DEG - 10.0
+    curv = _curv_for_angle(erc, within, v_ego)
+    for _ in range(HANDS_OFF_EXIT_FRAMES):
+      erc.update(_cs_frame(v_ego=v_ego, angle=within, eac_status=1), True, _actuators(curvature=curv))
+      if not erc.torque_active:
+        break
+    self.assertFalse(erc.torque_active)
+
+
 class TestMadsGearGate(unittest.TestCase):
   def test_lat_active_gated_to_drive(self):
     # angle at standstill must never actuate in reverse/park/neutral (reverse-parking shuffle)
@@ -1005,10 +1154,21 @@ class TestToiDropoutRelease(unittest.TestCase):
     self.assertFalse(out[0][2])
 
   def test_not_counted_while_the_angle_servo_steers(self):
-    erc = self._settled()
+    # angle harness: while the EAC servo steers, a low ToiActive is normal, not a dropout.
+    # The eac_status suppression is angle-only - on a base truck the stock EPAS's EacStatus is
+    # unvalidated and dropout counting must match dev exactly (see ext_controller._update_toi_dropout)
+    erc = ExternalController(_get_cp(xnor_box=True))
+    erc.torque_active = True  # the torque channel took over; the servo holds the wheel (EacStatus 2)
     out = self._run(erc, [False] * 200, eac_status=2)
     self.assertEqual(self._released(out), [])
     self.assertFalse(any(w for _, _, w in out))
+
+  def test_base_harness_counts_dropout_regardless_of_eac_status(self):
+    # the unification invariant: on a base truck dropout counting matches dev exactly, whatever
+    # the stock EPAS reports in EPAS_EacStatus (unvalidated, the 0x390 rx-check risk in PLAN.md)
+    erc = self._settled()  # base CP
+    out = self._run(erc, [False] * (TOI_DROPOUT_FRAMES + 5), eac_status=2)
+    self.assertTrue(self._released(out), "a base truck must release a dropout even with EacStatus 2 (dev's behaviour)")
 
   def test_not_counted_without_lateral(self):
     erc = ExternalController(_get_cp())
@@ -1060,5 +1220,101 @@ class TestToiDropoutRelease(unittest.TestCase):
     self.assertTrue(cs.toi_dropout_warn)
 
 
+# Ported verbatim from dev's tests/test_torque_lockout.py (deleted on dev-a with its cases moved
+# here, but these two classes were never ported). They cover torque_rt.py and
+# riviancan.refused_torque_parser, both unchanged between dev and the unified tree.
+class TestTorqueRtLimiter(unittest.TestCase):
+  """Keeps torque requests inside the panda's real-time check (route 4440a486580ed7c6/00000112 seg 15)."""
+
+  def test_normal_ramp_is_untouched(self):
+    # a full-rate ramp (3 per frame) moves 75 per 250 ms, well inside the margin
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(200):
+      torque += 3
+      self.assertEqual(lim.limit(torque), torque)
+      lim.sent(torque)
+
+  def test_ramp_is_held_after_a_blip_until_the_panda_refreshes(self):
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(60):
+      torque += 3
+      lim.sent(lim.limit(torque))
+    pre_blip = torque
+    lim.blip()
+    lim.blip()
+    held = []
+    for _ in range(40):
+      torque += 3
+      out = lim.limit(torque)
+      held.append(out)
+      lim.sent(out)
+    self.assertGreaterEqual(held[0], pre_blip, "resume must not drop below the pre-blip torque")
+    # never more than the margin above anything the panda could be holding (a torque from ~28 frames before the blip)
+    self.assertLessEqual(max(held[:26]), pre_blip - 3 * 27 + TORQUE_RT_MAX_DELTA)
+    self.assertEqual(held[-1], torque, "once the panda has refreshed its reference the ramp is free again")
+
+  def test_refusal_restarts_from_zero(self):
+    lim = TorqueRtLimiter()
+    for t in range(3, 300, 3):
+      lim.sent(t)
+    lim.refused()
+    self.assertEqual(lim.limit(5000), TORQUE_RT_MAX_DELTA)
+    self.assertEqual(lim.limit(-5000), -TORQUE_RT_MAX_DELTA)
+
+  def test_negative_direction_mirrors(self):
+    lim = TorqueRtLimiter()
+    torque = 0
+    for _ in range(60):
+      torque -= 3
+      lim.sent(lim.limit(torque))
+    lim.blip()
+    lim.blip()
+    out = [lim.limit(torque - 3 * i) for i in range(1, 30)]
+    self.assertGreaterEqual(min(out), torque - 3 * 28 - TORQUE_RT_MAX_DELTA - 3)
+
+
+class TestRefusedParser(unittest.TestCase):
+  def _parser(self):
+    return refused_torque_parser(DBC[CAR.RIVIAN_R1][Bus.pt])
+
+  def test_only_refused_frames_are_reported(self):
+    p = self._parser()
+    echo = (0x120, bytes(8), 128)     # an accepted frame comes back on bus 128
+    refused = (0x120, bytes(8), 192)  # a refused frame comes back on bus 192
+    p.update([(1_000_000_000, [echo])])
+    self.assertEqual(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"], [])
+    p.update([(2_000_000_000, [echo, refused])])
+    self.assertEqual(len(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"]), 1)
+    p.update([(3_000_000_000, [echo])])
+    self.assertEqual(p.vl_all["ACM_lkaHbaCmd"]["ACM_lkaStrToqReq"], [])
+
+  def test_quiet_bus_does_not_raise_can_errors(self):
+    p = self._parser()
+    p.update([(1_000_000_000, [])])
+    p.update([(30_000_000_000, [(0x120, bytes([0, 5, 0, 0, 0, 0, 0, 0]), 192)])])  # odd counter, long gap
+    self.assertTrue(p.can_valid)
+    self.assertFalse(p.bus_timeout)
+
+
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestAngleLimiterOrder(unittest.TestCase):
+  # ext_controller keeps the lateral-accel clip BEFORE the rate limit (upstream lateral.py clips after). When the
+  # envelope shrinks under a held angle, clipping last steps the command past the rate the panda allows; a refused
+  # 0x110 leaves a counter gap that faults the EPAS. Fails with upstream's order.
+  def test_shrinking_envelope_is_met_by_the_rate_limit(self):
+    from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
+    from opendbc.car.rivian.ext_controller import apply_steer_angle_limits_vm, get_safety_CP
+    from opendbc.car.rivian.values import CarControllerParams as CCP
+    from opendbc.car.vehicle_model import VehicleModel
+    VM = VehicleModel(get_safety_CP())
+    last = get_max_angle_vm(20.0, VM, CCP)  # held at the envelope edge at 20 m/s
+    v_new = 24.0                             # the envelope then shrinks a lot in one step
+    self.assertGreater(last - get_max_angle_vm(v_new, VM, CCP), get_max_angle_delta_vm(v_new, VM, CCP))
+    out = apply_steer_angle_limits_vm(last, last, v_new, last, True, CCP, VM)
+    step = min(get_max_angle_delta_vm(v_new, VM, CCP), CCP.ANGLE_LIMITS.MAX_ANGLE_RATE)
+    self.assertLessEqual(abs(out - last), step + 1e-6)

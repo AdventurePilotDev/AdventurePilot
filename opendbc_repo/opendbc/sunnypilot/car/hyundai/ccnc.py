@@ -55,8 +55,8 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
     "DAW_ICON": 0,
   })
 
-  # suppress consider taking a break and its chime
-  if values["ALERTS_2"] == 5:
+  # suppress consider taking a break and its chime, which outlasts the alert by ~30 s with ALERTS_2 0
+  if values["ALERTS_2"] in (0, 5):
     values.update({
       "ALERTS_2": 0,
       "SOUNDS_2": 0,

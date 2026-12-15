@@ -22,7 +22,7 @@ if not (JETLINK_REPO / "jetlink" / "__init__.py").is_file():
 if str(JETLINK_REPO) not in sys.path:
   sys.path.insert(0, str(JETLINK_REPO))
 
-from openpilot.sunnypilot.jetlink_adapter.tests import support  # noqa: E402  (after the submodule is on the path)
+from openpilot.sunnypilot.jetlink_adapter.tests import support  # noqa: F401  (imported for its side effect: installs the audit guard)
 
 
 @pytest.fixture(autouse=True)

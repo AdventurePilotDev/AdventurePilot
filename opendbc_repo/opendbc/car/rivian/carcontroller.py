@@ -6,6 +6,7 @@ from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.angle_toggle import AngleSteerToggle
 from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP  # noqa: F401
 from opendbc.car.rivian.riviancan import create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status, create_acm_status
+from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
@@ -49,6 +50,7 @@ class CarController(CarControllerBase, MadsCarController):
     self.engage_press_not_ready = False
     self.engage_press_low_speed = False
     self.cancel_frames = 0
+    self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
     self.erc = ExternalController(CP)
     self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
 
@@ -76,9 +78,12 @@ class CarController(CarControllerBase, MadsCarController):
       self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
       self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
 
-  def update_live_params(self, roll, angle_offset_deg):
+  def update_live_params(self, roll, angle_offset_deg, stiffness_factor, steer_ratio):
     self.erc.roll = roll
     self.erc.angle_offset_deg = angle_offset_deg
+    # only the curvature -> angle conversion tracks the learned plant; the limiters stay on VM_safety.
+    # Same clamp controlsd applies before feeding its own VehicleModel.
+    self.erc.VM.update_params(max(stiffness_factor, 0.1), max(steer_ratio, 0.1))
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update_mads(self, CC, CC_SP, CS)
@@ -198,11 +203,15 @@ class CarController(CarControllerBase, MadsCarController):
       # condition here, against this frame's CarState, gets the request to zero in time so the stream
       # never breaks. Nothing about the safety checks changes; openpilot just agrees with them sooner.
       long_allowed = CC.longActive and CS.out.cruiseState.enabled and not CS.out.gasPressed and not CS.out.brakePressed
+      # At a stop, hold the brake until openpilot clearly asks to move off, so a plan that hovers on the stop/go
+      # threshold does not nudge the truck forward. See standstill_hold.py.
+      long_accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill,
+                                               CS.out.vEgo, long_allowed)
       if long_allowed:
         # Cancel the VDM's uncompensated regen/creep drag so the truck delivers the accel we ask for
         # (less over-braking, more willing accel). Speed-scheduled, ramps from 0 at standstill so we
         # still hold the brake at a stop. See CarControllerParams.ACCEL_FF_DRAG_*.
-        accel = actuators.accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
+        accel = long_accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
         accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
       else:
         accel = 0.0
@@ -247,7 +256,7 @@ class CarController(CarControllerBase, MadsCarController):
             elif self.engage_press_low_speed:
               self.engage_request_refused = 'lowSpeed'
       for msg in CS.vdm_adas_status:
-        can_sends.append(create_adas_status(self.packer, msg, interface_status, block_engage))
+        can_sends.append(create_adas_status(self.packer, msg, interface_status, block_engage, cancel_request=True))
     else:
       for msg in CS.vdm_adas_status:
         can_sends.append(create_adas_status(self.packer, msg, interface_status))
@@ -259,9 +268,33 @@ class CarController(CarControllerBase, MadsCarController):
     # request instead (to restore the angle-mode saturation warning) makes that flag false and lets
     # the integrator wind up against an output that is being discarded; it then dumps near full
     # scale torque on the first handoff to torque mode and fights the driver.
-    new_actuators.torque = apply_torque / steer_max
-    new_actuators.torqueOutputCan = apply_torque
-    new_actuators.steeringAngleDeg = self.erc.apply_angle_last
+    #
+    # THIS LINE IS LOAD-BEARING. It is the whole of our integrator freeze in angle mode, and it is
+    # deliberately the only one: xnor solves the same problem with a brand-gated `angle_steering`
+    # flag in controlsd.py plus an extra freeze_integrator term in latcontrol_torque.py, which we do
+    # not take, because it puts Rivian behaviour in shared brand-agnostic control code and because
+    # layering a second freeze on this one invites the same accident that caused the original bug
+    # (1b0e402f6 broke the freeze as a side effect of changing the saturation warning, since one flag
+    # fed both). The cost is that steer_limited_by_safety reads as "torque channel idle" throughout
+    # angle mode rather than "safety limited us"; the angle-mode saturation warning is therefore
+    # raised Rivian-side instead, from ext_controller.angle_saturated. Do not change this line to the
+    # requested torque without moving the integrator freeze somewhere else first.
+    #
+    # What carOutput reports. Base trucks match dev exactly: the limited torque, kept through a
+    # TOI-blip frame (dev's CAN carries send_torque=0 there while carOutput holds apply_torque, and
+    # steer_limited_by_safety reads carOutput). Angle trucks report the wire value: in angle mode
+    # the torque channel is idle while the angle channel steers, and reporting the applied 0 is the
+    # whole of the integrator freeze (see the comment above).
+    reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
+    new_actuators.torque = reported_torque / steer_max
+    new_actuators.torqueOutputCan = reported_torque
+    if self.angle_harness:
+      # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base
+      # harness erc.apply_angle_last tracks the MEASURED angle (the limiter returns steering_angle
+      # while the angle channel is inactive) and dev leaves this field at 0.0 - nothing reads it on
+      # a torque-type car (controlsd only reads it for SteerControlType.angle), so reporting it
+      # would be an ungated deviation from dev with no consumer.
+      new_actuators.steeringAngleDeg = self.erc.apply_angle_last
 
     self.frame += 1
     return new_actuators, can_sends
