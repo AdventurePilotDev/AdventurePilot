@@ -14,9 +14,10 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, APPROACH_ACCEL, APPROACH_T_LAG, \
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_MIN, APPROACH_ACCEL, APPROACH_T_LAG, \
   APPROACH_D_MARGIN, ADVISORY_RATIO, ADVISORY_MAP_REF_HOLD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.custom_offset import load_increments, offset_for, table_limits
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
@@ -72,6 +73,7 @@ class SpeedLimitResolver:
       self.params
     )
     self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+    self.custom_offset_increments = load_increments(self.params, self.is_metric) if self.offset_type == OffsetType.custom else []
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -119,15 +121,32 @@ class SpeedLimitResolver:
       self.is_metric = self.params.get_bool("IsMetric")
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+      if self.offset_type == OffsetType.custom:
+        self.custom_offset_increments = load_increments(self.params, self.is_metric)
 
   def _get_speed_limit_offset(self, speed_limit: float | None = None) -> float:
+    """The offset to add to a limit. A positive offset is trimmed so the limit plus offset is a whole number of
+    display units, rounded down: 35 mph + 10% drives at 38, not 38.5, so the truck, the sign's offset and the
+    Adjusted box all agree. Never below the limit itself."""
     speed_limit = self.speed_limit if speed_limit is None else speed_limit
+    offset = self._offset_before_rounding(speed_limit)
+    if offset <= 0. or speed_limit <= 0.:
+      return offset
+    to_display = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+    final = math.floor((speed_limit + offset) * to_display + 0.01) / to_display  # 0.01: unit conversion noise
+    return max(final - speed_limit, 0.)
+
+  def _offset_before_rounding(self, speed_limit: float) -> float:
     if self.offset_type == OffsetType.off:
       return 0
     elif self.offset_type == OffsetType.fixed:
       return float(self.offset_value * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
     elif self.offset_type == OffsetType.percentage:
       return float(self.offset_value * 0.01 * speed_limit)
+    elif self.offset_type == OffsetType.custom:
+      to_display = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+      offset = offset_for(speed_limit * to_display, self.custom_offset_increments, table_limits(self.is_metric))
+      return float(offset / to_display)
     else:
       raise NotImplementedError("Offset not supported")
 
@@ -137,7 +156,8 @@ class SpeedLimitResolver:
 
   def _get_from_car_state(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.car)
-    self.limit_solutions[SpeedLimitSource.car] = self._filter_advisory(float(sm['carStateSP'].speedLimit))
+    car = float(sm['carStateSP'].speedLimit)
+    self.limit_solutions[SpeedLimitSource.car] = self._filter_advisory(car if car >= LIMIT_MIN else 0.)
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
   def _filter_advisory(self, car: float) -> float:
@@ -183,8 +203,8 @@ class SpeedLimitResolver:
     if self._gps_fix_age(sm) > LIMIT_MAX_MAP_DATA_AGE:
       return
 
-    speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
-    next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
+    speed_limit = map_data.speedLimit if map_data.speedLimitValid and map_data.speedLimit >= LIMIT_MIN else 0.
+    next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid and map_data.speedLimitAhead >= LIMIT_MIN else 0.
 
     self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
 

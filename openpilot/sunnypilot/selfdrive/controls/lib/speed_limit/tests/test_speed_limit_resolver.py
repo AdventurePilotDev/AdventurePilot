@@ -227,6 +227,7 @@ class TestSpeedLimitResolverValidation(OpenpilotTestCase):
 
 
 KPH = 1 / 3.6
+MPH = 0.44704
 
 
 class TestAdvisoryAndLimitEvents(OpenpilotTestCase):
@@ -313,3 +314,70 @@ class TestAdvisoryAndLimitEvents(OpenpilotTestCase):
     resolver, sm = self._setup(mocker, Policy.map_data_only)
     self._run(resolver, sm, 60 * KPH, 80 * KPH, 5)
     assert self._run(resolver, sm, 70 * KPH, 80 * KPH) == 0
+
+
+class TestCustomOffsetInResolver(OpenpilotTestCase):
+  def test_custom_offset_applied_in_display_units(self, mocker):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.map_data_only
+    resolver.is_metric = True
+    resolver.offset_type = 3
+    resolver.custom_offset_increments = [0.] * 4 + [6., 7., 8., 9., 10., 11., 12., 13., 14., 15.]  # 20-50 km/h: none, then +6 up
+    resolver.frame = 1
+    sm_mock = setup_sm_mock(mocker)
+    sm_mock.logMonoTime = {'gpsLocation': int((time.monotonic() - 0.5) * 1e9)}
+    lmd = sm_mock['liveMapDataSP']
+    lmd.speedLimit, lmd.speedLimitValid = 80 * KPH, True
+    resolver.update(20., sm_mock)
+    assert math.isclose(resolver.speed_limit_final, 88 * KPH)
+    lmd.speedLimit = 55 * KPH  # halfway between +0 at 50 and +6 at 60
+    resolver.frame = 1
+    resolver.update(20., sm_mock)
+    assert math.isclose(resolver.speed_limit_final, 58 * KPH)
+
+
+class TestOffsetRoundingAndMinimum(OpenpilotTestCase):
+  def _resolver(self, mocker, offset_type, value, is_metric, map_limit, car_limit=0.):
+    resolver = SpeedLimitResolver()
+    resolver.policy = Policy.combined
+    resolver.is_metric = is_metric
+    resolver.offset_type, resolver.offset_value = offset_type, value
+    resolver.frame = 1
+    sm = setup_sm_mock(mocker)
+    sm.logMonoTime = {'gpsLocation': int((time.monotonic() - 0.5) * 1e9)}
+    sm['liveMapDataSP'].speedLimit = map_limit
+    sm['carStateSP'].speedLimit = car_limit
+    resolver.update(20., sm)
+    return resolver
+
+  def test_percentage_offset_rounds_down(self, mocker):
+    r = self._resolver(mocker, 2, 10, False, 35 * MPH)
+    assert math.isclose(r.speed_limit_final, 38 * MPH)  # 38.5 drives at 38
+
+  def test_rounds_in_display_units(self, mocker):
+    r = self._resolver(mocker, 2, 10, True, 55 * MPH)  # 88.5 km/h + 10% = 97.4: 97 km/h
+    assert math.isclose(r.speed_limit_final, 97 * KPH)
+
+  def test_whole_offsets_unchanged(self, mocker):
+    r = self._resolver(mocker, 1, 5, False, 45 * MPH)
+    assert math.isclose(r.speed_limit_final, 50 * MPH)
+
+  def test_never_below_the_limit(self, mocker):
+    r = self._resolver(mocker, 2, 1, True, 55 * MPH)  # 88.5 km/h + 0.9 = 89.4: 89, still above 88.5
+    assert r.speed_limit_final >= r.speed_limit
+    r = self._resolver(mocker, 0, 0, True, 55 * MPH)
+    assert r.speed_limit_offset == 0
+
+  def test_tiny_map_limit_ignored(self, mocker):
+    r = self._resolver(mocker, 0, 0, False, 4 * MPH)
+    assert r.speed_limit == 0.
+    r = self._resolver(mocker, 0, 0, False, 4 * MPH, car_limit=45 * MPH)
+    assert math.isclose(r.speed_limit, 45 * MPH)  # the camera's limit stands
+
+  def test_tiny_car_limit_ignored(self, mocker):
+    r = self._resolver(mocker, 0, 0, False, 45 * MPH, car_limit=3 * MPH)
+    assert math.isclose(r.speed_limit, 45 * MPH)
+
+  def test_real_low_limits_kept(self, mocker):
+    assert math.isclose(self._resolver(mocker, 0, 0, True, 10 * KPH).speed_limit, 10 * KPH)
+    assert math.isclose(self._resolver(mocker, 0, 0, False, 10 * MPH).speed_limit, 10 * MPH)

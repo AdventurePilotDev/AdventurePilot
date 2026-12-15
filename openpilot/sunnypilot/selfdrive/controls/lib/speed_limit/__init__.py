@@ -23,6 +23,10 @@ APPROACH_D_MARGIN = 15.  # m Error in where the map puts the change point.
 ADVISORY_RATIO = 0.5
 ADVISORY_MAP_REF_HOLD = 10.  # s Keep using the last map limit as the reference this long after the map stops giving one.
 
+# Limits below this are treated as no limit, from the map or the car: a bad map value of 4 mph once slowed a stock-harness
+# R1T to a stop (Nimijneb's fork, 2026-12-13). 5 mph (8 km/h) still lets real 10 km/h and 10 mph limits through.
+LIMIT_MIN = 2.2352  # m/s
+
 # Speed Limit Assist constants
 PCM_LONG_REQUIRED_MAX_SET_SPEED = {
   True: (33.3333, 36.1111),  # km/h, (120, 130)

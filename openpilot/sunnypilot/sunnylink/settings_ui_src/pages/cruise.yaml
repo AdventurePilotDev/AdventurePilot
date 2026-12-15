@@ -264,6 +264,10 @@ sections:
         label: Fixed
       - value: 2
         label: Percentage
+      - value: 3
+        label: Custom
+      details: |-
+        Custom: set the speed to drive at for each speed limit in Custom Speed Limit Offsets.
     - key: SpeedLimitValueOffset
       widget: option
       title: Speed Limit Offset Value
@@ -278,6 +282,372 @@ sections:
         key: SpeedLimitOffsetType
         op: '>'
         value: 0
+      - type: param_compare
+        key: SpeedLimitOffsetType
+        op: '<'
+        value: 3
+  - id: speed_limit_custom_offsets
+    label: Custom Speed Limit Offsets
+    trigger_key: SpeedLimitOffsetType
+    trigger_condition:
+      type: param
+      key: SpeedLimitOffsetType
+      equals: 3
+    items:
+    - key: SpeedLimitCustomKph20
+      widget: option
+      title: Limit 20 km/h
+      description: Speed to drive at for each speed limit, from the limit itself up to 20% above it. A higher limit never uses a smaller increase over its limit than a lower one, so a value set below that is overridden (the device settings screen shows the value used). Limits between these values use an increase interpolated from the ones either side, and limits beyond the table continue the trend of the two end values, up to 20%. Only the table for the display units applies.
+      min: 20
+      max: 24
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph30
+      widget: option
+      title: Limit 30 km/h
+      min: 30
+      max: 36
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph40
+      widget: option
+      title: Limit 40 km/h
+      min: 40
+      max: 48
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph50
+      widget: option
+      title: Limit 50 km/h
+      min: 50
+      max: 60
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph60
+      widget: option
+      title: Limit 60 km/h
+      min: 60
+      max: 72
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph70
+      widget: option
+      title: Limit 70 km/h
+      min: 70
+      max: 84
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph80
+      widget: option
+      title: Limit 80 km/h
+      min: 80
+      max: 96
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph90
+      widget: option
+      title: Limit 90 km/h
+      min: 90
+      max: 108
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph100
+      widget: option
+      title: Limit 100 km/h
+      min: 100
+      max: 120
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph110
+      widget: option
+      title: Limit 110 km/h
+      min: 110
+      max: 132
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph120
+      widget: option
+      title: Limit 120 km/h
+      min: 120
+      max: 144
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph130
+      widget: option
+      title: Limit 130 km/h
+      min: 130
+      max: 156
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph140
+      widget: option
+      title: Limit 140 km/h
+      min: 140
+      max: 168
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomKph150
+      widget: option
+      title: Limit 150 km/h
+      min: 150
+      max: 180
+      step: 2
+      unit: km/h
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: true
+    - key: SpeedLimitCustomMph10
+      widget: option
+      title: Limit 10 mph
+      description: Speed to drive at for each speed limit, from the limit itself up to 20% above it. A higher limit never uses a smaller increase over its limit than a lower one, so a value set below that is overridden (the device settings screen shows the value used). Limits between these values use an increase interpolated from the ones either side, and limits beyond the table continue the trend of the two end values, up to 20%. Only the table for the display units applies.
+      min: 10
+      max: 12
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph15
+      widget: option
+      title: Limit 15 mph
+      min: 15
+      max: 18
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph20
+      widget: option
+      title: Limit 20 mph
+      min: 20
+      max: 24
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph25
+      widget: option
+      title: Limit 25 mph
+      min: 25
+      max: 30
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph30
+      widget: option
+      title: Limit 30 mph
+      min: 30
+      max: 36
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph35
+      widget: option
+      title: Limit 35 mph
+      min: 35
+      max: 42
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph40
+      widget: option
+      title: Limit 40 mph
+      min: 40
+      max: 48
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph45
+      widget: option
+      title: Limit 45 mph
+      min: 45
+      max: 54
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph50
+      widget: option
+      title: Limit 50 mph
+      min: 50
+      max: 60
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph55
+      widget: option
+      title: Limit 55 mph
+      min: 55
+      max: 66
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph60
+      widget: option
+      title: Limit 60 mph
+      min: 60
+      max: 72
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph65
+      widget: option
+      title: Limit 65 mph
+      min: 65
+      max: 78
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph70
+      widget: option
+      title: Limit 70 mph
+      min: 70
+      max: 84
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph75
+      widget: option
+      title: Limit 75 mph
+      min: 75
+      max: 90
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph80
+      widget: option
+      title: Limit 80 mph
+      min: 80
+      max: 96
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph85
+      widget: option
+      title: Limit 85 mph
+      min: 85
+      max: 102
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph90
+      widget: option
+      title: Limit 90 mph
+      min: 90
+      max: 108
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
+    - key: SpeedLimitCustomMph95
+      widget: option
+      title: Limit 95 mph
+      min: 95
+      max: 114
+      step: 1
+      unit: mph
+      visibility:
+      - type: param
+        key: IsMetric
+        equals: false
 - id: smart_cruise
   title: Smart Cruise Control
   description: ''
