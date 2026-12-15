@@ -45,6 +45,9 @@ CRUISE_BUTTONS_PLUS = (ButtonType.accelCruise, ButtonType.resumeCruise)
 CRUISE_BUTTONS_MINUS = (ButtonType.decelCruise, ButtonType.setCruise)
 CRUISE_BUTTON_CONFIRM_HOLD = 0.5  # secs.
 
+# Cap mode (Rivian with openpilot longitudinal): Assist never sets the set speed, it only caps below it.
+CAP_LIMIT_HOLD = 10.  # secs. Keep capping at the last limit this long after the map stops giving one, then let go.
+
 
 class SpeedLimitAssist:
   _speed_limit_final_last: float
@@ -89,6 +92,20 @@ class SpeedLimitAssist:
     self._state_prev = SpeedLimitAssistState.disabled
     self.pcm_op_long = CP.openpilotLongitudinalControl and CP.pcmCruise
 
+    # Rivian with openpilot longitudinal: openpilot computes the set speed itself (carstate_ext), so Assist caps
+    # below the driver's own set speed instead of the PCM path's parked 70/80 mph and confirmations (issue #23).
+    self.cap_mode = CP.brand == "rivian" and CP.openpilotLongitudinalControl
+    self._approach_v_target = 0.
+    self._next_speed_limit_final = 0.
+    self._cap_v = V_CRUISE_UNSET
+    self._cap_suspended = False
+    self._cap_limit_lost_frames = 0
+    self._cap_target_limit_conv = 0
+    self._cap_target_limit_conv_prev = 0
+    self._limit_event = True
+    self._cap_approaching_prev = False
+    self._cap_approach_target_conv = 0
+
     self._plus_hold = 0.
     self._minus_hold = 0.
     self._release_toggle_prev = 0
@@ -127,6 +144,9 @@ class SpeedLimitAssist:
       events_sp.add(EventNameSP.speedLimitActive)
 
   def get_v_target_from_control(self) -> float:
+    if self.cap_mode:
+      return self._cap_v if self.state in ACTIVE_STATES else V_CRUISE_UNSET
+
     if self._has_speed_limit:
       if self.pcm_op_long and self.is_enabled:
         return self._speed_limit_final_last
@@ -360,6 +380,76 @@ class SpeedLimitAssist:
 
     return enabled, active
 
+  def update_state_machine_cap(self) -> tuple[bool, bool]:
+    self.long_engaged_timer = max(0, self.long_engaged_timer - 1)
+
+    if not self.long_enabled or not self.enabled:
+      self.state = SpeedLimitAssistState.disabled
+      self._cap_suspended = False
+      self._cap_v = V_CRUISE_UNSET
+      return False, False
+
+    # The set speed settles as cruise engages; don't read that as the driver changing it.
+    if not self.long_enabled_prev:
+      self.long_engaged_timer = int(DISABLED_GUARD_PERIOD / DT_MDL)
+
+    speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+
+    # Limit in force: the current one, or the last one for CAP_LIMIT_HOLD after the map stops giving one.
+    self._cap_limit_lost_frames = 0 if self._speed_limit > 0. else self._cap_limit_lost_frames + 1
+    has_limit = self._speed_limit_final_last > 0. and self._cap_limit_lost_frames * DT_MDL < CAP_LIMIT_HOLD
+    cap = self._speed_limit_final_last if has_limit else V_CRUISE_UNSET
+
+    # A lower limit ahead: once its approach profile drops below the current cap, follow it so the new limit +
+    # offset is reached at the change point. Before that (it can be announced kilometres ahead) nothing changes.
+    approaching = has_limit and 0. < self._approach_v_target < cap
+    if approaching:
+      cap = self._approach_v_target
+
+    # The limit Assist is heading for (the one ahead while approaching), in display units.
+    target_limit = self._next_speed_limit_final if approaching else (self._speed_limit_final_last if has_limit else 0.)
+    self._cap_target_limit_conv_prev = self._cap_target_limit_conv
+    self._cap_target_limit_conv = round(target_limit * speed_conv)
+    new_target_limit = self._cap_target_limit_conv != self._cap_target_limit_conv_prev and self._cap_target_limit_conv > 0
+
+    # Only a real change brings Assist back after the driver stepped it aside: a source reporting a new limit, or
+    # the start of a slow-down for a lower limit ahead. A source dropping out (the camera's held reading expiring,
+    # a map gap) also changes the target, and on the first road test that woke Assist mid-section for no visible
+    # reason. A slow-down that restarts after a map flicker, for the same limit ahead, is not new either.
+    approach_started = approaching and not self._cap_approaching_prev and self._cap_target_limit_conv != self._cap_approach_target_conv
+    if approaching:
+      self._cap_approach_target_conv = self._cap_target_limit_conv
+    elif not has_limit or self._cap_target_limit_conv == self._cap_approach_target_conv:
+      self._cap_approach_target_conv = 0  # arrived, or no limit: a later slow-down for the same value is new again
+    self._cap_approaching_prev = approaching
+    new_target_limit = new_target_limit and (self._limit_event or approach_started)
+
+    # Any change to the set speed by the driver steps Assist aside until the next new limit.
+    if self.v_cruise_cluster_changed and self.long_engaged_timer <= 0:
+      self._cap_suspended = True
+    elif new_target_limit:
+      self._cap_suspended = False
+
+    self._cap_v = cap
+    if self._cap_suspended:
+      self.state = SpeedLimitAssistState.inactive
+    elif cap >= V_CRUISE_UNSET:
+      self.state = SpeedLimitAssistState.pending
+    elif self.v_ego - cap > -LIMIT_SPEED_OFFSET_TH:
+      self.state = SpeedLimitAssistState.adapting
+    else:
+      self.state = SpeedLimitAssistState.active
+
+    return self.state in ENABLED_STATES, self.state in ACTIVE_STATES
+
+  def update_events_cap(self, events_sp: EventsSP) -> None:
+    # One alert each time Assist starts heading for a new limit that is below the set speed. No alert for
+    # stepping aside or for no limit (pending): the driver chose those, or nothing changes.
+    if self.state not in ACTIVE_STATES or self._cap_target_limit_conv >= self.v_cruise_cluster_conv:
+      return
+    if self._state_prev not in ACTIVE_STATES or self._cap_target_limit_conv != self._cap_target_limit_conv_prev:
+      events_sp.add(EventNameSP.speedLimitActive)
+
   def update_events(self, events_sp: EventsSP) -> None:
     if self.state == SpeedLimitAssistState.preActive:
       events_sp.add(EventNameSP.speedLimitPreActive)
@@ -380,7 +470,8 @@ class SpeedLimitAssist:
           self.update_active_event(events_sp)
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
-             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP) -> None:
+             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP,
+             approach_v_target: float = 0., next_speed_limit_final: float = 0., limit_event: bool = True) -> None:
     self.long_enabled = long_enabled
     self.v_ego = v_ego
     self.a_ego = a_ego
@@ -389,17 +480,25 @@ class SpeedLimitAssist:
     self._speed_limit = speed_limit
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
+    self._approach_v_target = approach_v_target
+    self._next_speed_limit_final = next_speed_limit_final
+    self._limit_event = limit_event
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)
 
     self._state_prev = self.state
-    if self.pcm_op_long:
+    if self.cap_mode:
+      self.is_enabled, self.is_active = self.update_state_machine_cap()
+    elif self.pcm_op_long:
       self.is_enabled, self.is_active = self.update_state_machine_pcm_op_long()
     else:
       self.is_enabled, self.is_active = self.update_state_machine_non_pcm_long()
 
-    self.update_events(events_sp)
+    if self.cap_mode:
+      self.update_events_cap(events_sp)
+    else:
+      self.update_events(events_sp)
 
     # Update change tracking variables
     self.speed_limit_prev = self._speed_limit

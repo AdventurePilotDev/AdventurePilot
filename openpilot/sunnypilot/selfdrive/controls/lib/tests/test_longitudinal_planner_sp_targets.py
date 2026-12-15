@@ -63,6 +63,9 @@ class FakeResolver:
   speed_limit = 0.0
   speed_limit_final_last = 0.0
   distance = 0.0
+  approach_v_target = 0.0
+  next_speed_limit_final = 0.0
+  limit_event = False
 
   def update(self, *args):
     pass

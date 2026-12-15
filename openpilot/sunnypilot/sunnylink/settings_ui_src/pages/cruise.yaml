@@ -207,6 +207,11 @@ sections:
     - key: SpeedLimitMode
       widget: multiple_button
       title: Speed Limit Assist Mode
+      details: |-
+        Rivian (openpilot longitudinal only): Assist keeps the vehicle at or below the current road's speed limit + offset,
+        never above your set speed, and slows down before a lower limit ahead so it is reached at the sign. Changing the
+        set speed pauses Assist until the next new limit.
+        Map speed limits come from OpenStreetMap and are often missing or wrong: you remain responsible for your speed.
       options:
       - value: 0
         label: 'Off'
@@ -225,11 +230,6 @@ sections:
           - type: capability
             field: has_icbm
             equals: true
-        - type: not
-          condition:
-            type: capability
-            field: brand
-            equals: rivian
         - type: not
           condition:
             type: all

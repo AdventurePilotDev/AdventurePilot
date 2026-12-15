@@ -29,6 +29,12 @@ SPEED_LIMIT_MODE_DESCRIPTIONS = [
   tr("Assist: Adjusts the vehicle's cruise speed based on the current road's speed limit when operating the +/- buttons."),
 ]
 
+# Rivian with openpilot longitudinal: Assist caps below the driver's own set speed (issue #23).
+RIVIAN_ASSIST_DESCRIPTION = tr("Assist: Keeps the vehicle at or below the current road's speed limit + offset, never above your set speed, " +
+                               "and slows down before a lower limit ahead so it is reached at the sign. Changing the set speed pauses " +
+                               "Assist until the next new limit. Map speed limits come from OpenStreetMap and are often missing or " +
+                               "wrong: you remain responsible for your speed.")
+
 SPEED_LIMIT_OFFSET_DESCRIPTIONS = [
   tr("None: No Offset"),
   tr("Fixed: Adds a fixed offset [Speed Limit + Offset]"),
@@ -103,7 +109,10 @@ class SpeedLimitSettingsLayout(Widget):
 
   @staticmethod
   def _get_mode_description():
-    return get_highlighted_description(ui_state.params, "SpeedLimitMode", SPEED_LIMIT_MODE_DESCRIPTIONS)
+    descriptions = SPEED_LIMIT_MODE_DESCRIPTIONS
+    if ui_state.CP is not None and ui_state.CP.brand == "rivian":
+      descriptions = [*SPEED_LIMIT_MODE_DESCRIPTIONS[:3], RIVIAN_ASSIST_DESCRIPTION]
+    return get_highlighted_description(ui_state.params, "SpeedLimitMode", descriptions)
 
   @staticmethod
   def _get_offset_description():
@@ -132,12 +141,11 @@ class SpeedLimitSettingsLayout(Widget):
       """
           Speed Limit Assist is available when:
           - has_long or has_icbm, and
-          - is not a release branch or not a disallowed brand, and
-          - is not always disallwed
+          - is not a release branch or not a disallowed brand
+          (Rivian is allowed with openpilot longitudinal: Assist runs in cap mode there, issue #23)
       """
       sla_disallow_in_release = brand == "tesla" and ui_state.is_sp_release
-      sla_always_disallow = brand == "rivian"
-      sla_available = (has_long or has_icbm) and not sla_disallow_in_release and not sla_always_disallow
+      sla_available = (has_long or has_icbm) and not sla_disallow_in_release
 
       if not sla_available and speed_limit_mode_param == int(SpeedLimitMode.assist):
         ui_state.params.put("SpeedLimitMode", int(SpeedLimitMode.warning))

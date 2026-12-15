@@ -245,3 +245,18 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     rule_types = _flatten_rule_types(item.get("enablement"))
     assert "offroad_only" not in rule_types, f"{key} still uses offroad_only"
     assert "not_engaged" in rule_types, f"{key} missing not_engaged"
+
+
+class TestSpeedLimitAssistRivian(OpenpilotTestCase):
+  def _assist_option(self, schema):
+    item = _find_item(schema, "SpeedLimitMode")
+    assert item is not None
+    return next(o for o in item["options"] if o["value"] == 3)
+
+  def test_assist_not_blocked_for_rivian(self, schema):
+    """Issue #23: Assist is available on Rivian with openpilot longitudinal (cap mode), so no Rivian rule on it."""
+    assert "rivian" not in json.dumps(self._assist_option(schema).get("enablement", []))
+
+  def test_assist_still_needs_longitudinal(self, schema):
+    """Stock-longitudinal Rivians stay blocked through the generic longitudinal / ICBM rule."""
+    assert _references_capability_field(self._assist_option(schema).get("enablement"), "has_longitudinal_control")
