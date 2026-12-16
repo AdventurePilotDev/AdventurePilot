@@ -47,6 +47,8 @@ As on stock Rivian, this only works where stock Rivian would let you invoke crui
 
 Both lines carry identical code. It is included in every build published since, so a current `stg` / `stg-a` prebuilt is covered if its version is that **or newer**. Also on the `dev` and `dev-a` development trunks.
 
-**Not yet on** `rel`, `rel-src` or `ap-dev`. The Resume toggle itself has been available on those branches for much longer - it is only this stale-speed fix that has not reached them, so on `ap-dev` Resume still shows the old behavior.
+In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, so `rel` and `rel-a` have the fix too, as do today's `stg` and `stg-a`.
+
+**Not yet on** `ap-dev`. The Resume toggle itself has been available there for much longer - it is only this stale-speed fix that has not reached it, so on `ap-dev` Resume still shows the old behavior.
 
 **No safety-layer code was touched.** The fix only changes which number the set speed is restored to, inside a feature you have to switch on. It cannot make the car command a speed you never set - if anything the opposite, since the bug it removes was the car reapplying a speed you had deliberately moved away from.

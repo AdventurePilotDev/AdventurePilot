@@ -9,13 +9,13 @@
 | `stg-a` (angle harness) | `stg-a-src` | `3cb72baa1` | `v2026.08.06-49` |
 | `stg` (general) | `stg-src` | `6b655f6b0` | `v2026.08.06-51` |
 
-Those are the builds the fix **first** appeared in, not the ones to flash. It is included in every build published since, so any current `stg` or `stg-a` prebuilt already has it. If you are checking whether your device is covered, the question is whether your build is that version **or newer**.
+Those are the builds the fix **first** appeared in, not the ones to flash. In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, and the `dev` and `dev-a` of that time became today's `stg` and `stg-a`. The table names the lines as they were then. It is included in every build published since, so any current `stg` or `stg-a` prebuilt already has it. If you are checking whether your device is covered, the question is whether your build is that version **or newer**.
 
 The `stg` version is a port of the same fix, not a different one: the safety code is identical on both lines. Only the test needed adapting, because `stg` does not carry the angle-steering work that the `stg-a` test relies on.
 
-**Carries the complete fix, both halves:** the `dev` and `dev-a` development trunks. As of 2026-09-11 these are the only lines that also have the **second half** described under "One half or both" below - `stg` and `stg-a` still carry the first half only. The shared parts are additionally proposed upstream as sunnypilot/opendbc draft PR #493, which is their proper long-term home.
+**Carries the complete fix, both halves:** `dev`, `dev-a`, and today's `stg` and `stg-a`. `rel` and `rel-a` carry the first half only (see "One half or both" below). The shared parts are additionally proposed upstream as sunnypilot/opendbc draft PR #493, which is their proper long-term home.
 
-**Not yet fixed:** `rel` and `rel-src` (deliberately left for now) and `ap-dev`. Verified directly rather than assumed, and re-checked on 2026-09-11 - none of those has any part of the fix.
+**Not yet fixed:** `ap-dev`, which has no part of the fix.
 
 ---
 
@@ -96,10 +96,10 @@ Two things worth knowing:
 
 - **The counter fixes are in shared code**, not Rivian-specific. They live in the common sunnypilot MADS module, so they apply to every supported brand. That is appropriate - it is the same bug for all of them - but they are not Rivian-only changes. Only the stalk gate is Rivian-specific.  
 - **One half or both, depending on your line.** The fault chain proven in the log is closed on every line listed at the top. But the stale counter can strand steering in two different ways, depending on whether your re-engage lands *after* the watchdog fires or *before* it:
-  - `stg` and `stg-a` close the *after* case. This is the one captured frame-by-frame in the log, and it is the one that latches the permanent EPAS fault.
-  - `dev` and `dev-a` close **both**. The *before* case was found later, on a separate drive, and it fails differently: instead of a steering fault it leaves the panda with steering switched off while the software still believes it is on, which ends about two seconds later in a red **"Controls Mismatch: Lateral"**. If you have seen that alert after working the stalk, this is the likely cause.
+  - `rel` and `rel-a` (the `stg` and `stg-a` of August 2026) close the *after* case. This is the one captured frame-by-frame in the log, and it is the one that latches the permanent EPAS fault.
+  - `dev`, `dev-a`, `stg` and `stg-a` close **both**. The *before* case was found later, on a separate drive, and it fails differently: instead of a steering fault it leaves the panda with steering switched off while the software still believes it is on, which ends about two seconds later in a red **"Controls Mismatch: Lateral"**. If you have seen that alert after working the stalk, this is the likely cause.
   
-  Full coverage arrives on the staging lines when the second half is promoted to them.
+  Full coverage arrives on `rel` and `rel-a` when the second half is promoted to them.
 
 ---
 

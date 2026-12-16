@@ -2,7 +2,7 @@
 
 **Applies to:** Rivian R1T / R1S **with the angle-steering harness fitted**. On other vehicles, and on Rivians without the harness, none of these controls appear and the car steers with torque steering.
 
-**Where it has landed:** first shipped on the `stg-a` line in `v2026.08.11-59`. From the mid-December 2026 update, `dev` and `dev-a` carry **the same code** and both support the angle harness: see "One branch for every harness" below. Not yet on `stg`, `rel` or `rel-a`.
+**Where it has landed:** first shipped on the `stg-a` line in `v2026.08.11-59`. From the mid-December 2026 update, `dev` and `dev-a` carry **the same code** and both support the angle harness: see "One branch for every harness" below. It is also on the `stg-a` and `rel-a` lines. It is not on `stg` or `rel`: those lines drive with torque steering only.
 
 ### New in the mid-December 2026 update (dev and dev-a)
 
@@ -15,7 +15,7 @@
 ---- | :---- | :---- | :---- |
 | `stg-a` (angle harness) | `stg-a-src` | `17d87aea3`, `77a21378a`, `a29373622`, `aeca4d34a` | `v2026.08.11-59` |
 
-Also on `dev-a`, the angle-harness development trunk. Angle steering needs the angle harness, so it is not on `stg`, `dev`, `rel` or `ap-dev`.
+These are the builds it **first** shipped in. In October 2026 the `stg-a` line of that time became today's `rel-a`, and the `dev-a` of that time became today's `stg-a`, so both carry it. It is on `dev` and `dev-a` (the same code since mid-December 2026). It is not on `stg`, `rel` or `ap-dev`.
 
 ---
 

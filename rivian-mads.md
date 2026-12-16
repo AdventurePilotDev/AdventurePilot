@@ -111,7 +111,9 @@ Three-mode brake-pedal support is part of the same body of Rivian MADS work on t
 
 **Also on** the `dev` and `dev-a` development trunks, which carry the same code.
 
-**Not yet on** `rel`, `rel-src` or `ap-dev` - these still behave the old way for both changes. Verified directly, not assumed.
+In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, so `rel` and `rel-a` have Reverse fully disengaging MADS and the minimum speed to engage. The enhanced Rivian MADS setting and the Park/Reverse-with-brake fix came later and are on `dev` and `dev-a` only.
+
+**Not yet on** `ap-dev` - it still behaves the old way for the reverse and minimum-speed changes.
 
 ---
 
