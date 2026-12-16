@@ -50,7 +50,7 @@ sections:
     description: >-
       The driving model still picks the speed and every slowdown; this makes it cruise that much
       faster than it would on its own. Your set speed stays the maximum. The boost builds up over a
-      few seconds above 20 mph/30 km/h, eases off ahead of curves and slowdowns, and drops right away
+      few seconds between the minimum and maximum speeds below (default 20-80 mph), eases off ahead of curves and slowdowns, and drops right away
       for a car ahead or a stop. Has no effect with Legacy (Chill) Speed Control on. Can be changed
       while driving.
     options:
@@ -68,6 +68,37 @@ sections:
     - $ref: '#/macros/longitudinal'
     visibility:
     - {type: param, key: LegacySpeedControl, equals: false}
+  - key: ModelSpeedBoostMinSpeed
+    widget: option
+    title: 'Speed Boost: Minimum Speed'
+    description: No boost below this speed; the boost eases off as you slow past it. Default 20 mph/32 km/h.
+    min: 0
+    max: 60
+    step: 5
+    unit:
+      metric: km/h
+      imperial: mph
+    enablement:
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - {type: param, key: LegacySpeedControl, equals: false}
+    - {type: param_compare, key: ModelSpeedBoost, op: '>', value: 0}
+  - key: ModelSpeedBoostMaxSpeed
+    widget: option
+    title: 'Speed Boost: Maximum Speed'
+    description: No boost above this speed; the boosted speed never goes past it, and the boost eases off if the model
+      itself goes faster. Default 80 mph/129 km/h.
+    min: 30
+    max: 100
+    step: 5
+    unit:
+      metric: km/h
+      imperial: mph
+    enablement:
+    - $ref: '#/macros/longitudinal'
+    visibility:
+    - {type: param, key: LegacySpeedControl, equals: false}
+    - {type: param_compare, key: ModelSpeedBoost, op: '>', value: 0}
   - key: SPStopDistance
     widget: option
     title: Minimum Stop Distance

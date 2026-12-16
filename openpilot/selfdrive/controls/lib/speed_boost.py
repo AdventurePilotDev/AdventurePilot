@@ -15,7 +15,7 @@ Easing off:
     planner, or a lead is close or closing. The other planner candidates win these anyway; dropping dv keeps the boost
     from pushing back afterwards.
   soft (dv scrubbed over several seconds): the plan shows a slowdown or a curve, curve speed control is acting, a turn
-    signal is on, the speed falls below MIN_SPEED, or the setting was lowered. Because the model has adopted the
+    signal is on, the speed leaves the min / max window (default 20-80 mph), or the setting was lowered. Because the model has adopted the
     boosted speed it won't shed the excess by itself, so the boost tracks its own shrinking target and may ask for
     up to A_SCRUB_MAX below the model's request. Never less braking than the model asks for.
 """
@@ -27,7 +27,15 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 PRESETS = (0, 5, 10, 15, 20)       # percent; the ModelSpeedBoost param holds one of these
 PARAM_REFRESH_FRAMES = 10          # 0.5 s at 20 Hz
 
-MIN_SPEED = 20. * CV.MPH_TO_MS     # no growth below this (city crawl and stop-and-go stay pure model)
+# speed window the boost works in, mph (params ModelSpeedBoostMinSpeed / ModelSpeedBoostMaxSpeed). Outside it the boost
+# scrubs off like any soft event. Defaults: city crawl and stop-and-go stay pure model; no boost above 80 mph.
+MIN_SPEED_MPH_DEFAULT = 20
+MAX_SPEED_MPH_DEFAULT = 80
+MIN_SPEED_MPH_RANGE = (0, 60)
+MAX_SPEED_MPH_RANGE = (30, 100)
+MIN_SPEED = MIN_SPEED_MPH_DEFAULT * CV.MPH_TO_MS
+MAX_SPEED = MAX_SPEED_MPH_DEFAULT * CV.MPH_TO_MS
+MAX_SPEED_MARGIN = 0.5  # m/s over max before the boost scrubs off (the target itself never goes past max)
 GROW_RATE = 0.3                    # m/s per s: how fast dv may grow
 A_UP_MAX = 0.4                     # m/s^2: most extra acceleration the boost adds
 A_SCRUB_MIN = 0.15                 # m/s^2: slowest scrub
@@ -53,6 +61,19 @@ def preset_fraction(raw) -> float:
   return float(np.clip(pct, 0, PRESETS[-1])) / 100.
 
 
+def speed_window(raw_min, raw_max) -> tuple[float, float]:
+  """(min, max) in m/s from the two mph params; bad values fall back to the defaults, max is kept above min."""
+  def _mph(raw, default, lo, hi):
+    try:
+      return float(np.clip(int(raw), lo, hi))
+    except (TypeError, ValueError):
+      return float(default)
+  lo = _mph(raw_min, MIN_SPEED_MPH_DEFAULT, *MIN_SPEED_MPH_RANGE)
+  hi = _mph(raw_max, MAX_SPEED_MPH_DEFAULT, *MAX_SPEED_MPH_RANGE)
+  hi = max(hi, lo + 5.)
+  return lo * CV.MPH_TO_MS, hi * CV.MPH_TO_MS
+
+
 class SpeedBoost:
   def __init__(self, dt: float = 0.05):
     self.dt = dt
@@ -61,6 +82,8 @@ class SpeedBoost:
     self.v_ref: float | None = None
     self.state = 'off'
     self.follow_up_frames = 0
+    self.min_speed = MIN_SPEED
+    self.max_speed = MAX_SPEED
 
   def reset(self) -> None:
     self.dv = 0.0
@@ -70,6 +93,9 @@ class SpeedBoost:
 
   def set_fraction(self, frac: float) -> None:
     self.frac = max(float(frac), 0.0)
+
+  def set_speed_window(self, min_speed: float, max_speed: float) -> None:
+    self.min_speed, self.max_speed = float(min_speed), float(max_speed)
 
   @staticmethod
   def model_cruise_speed(pos_x_last: float, pos_t_last: float, v_ego: float) -> float:
@@ -104,7 +130,9 @@ class SpeedBoost:
     t_event = self.soft_event_time(plan_v, plan_yaw_rate)
     if curve_offset != 0.0:
       t_event = min(t_event, CURVE_OFFSET_HORIZON)
-    soft = np.isfinite(t_event) or blinker or v_ego < MIN_SPEED or self.frac <= 0.0
+    # the target is also capped at max_speed below, so this only trips when the model itself goes past it
+    outside = v_ego < self.min_speed or v_ego > self.max_speed + MAX_SPEED_MARGIN
+    soft = np.isfinite(t_event) or blinker or outside or self.frac <= 0.0
 
     if hard:
       self.reset()
@@ -118,7 +146,7 @@ class SpeedBoost:
         self.state = 'wait'
         return a_model
       self.v_ref = v_model
-    dv_cap = max(min(self.frac * self.v_ref, v_cruise - self.v_ref), 0.0)
+    dv_cap = max(min(self.frac * self.v_ref, v_cruise - self.v_ref, self.max_speed - self.v_ref), 0.0)
 
     if soft or self.dv > dv_cap + 1e-6:
       rate = A_SCRUB_MIN
@@ -141,7 +169,7 @@ class SpeedBoost:
       if self.follow_up_frames >= FOLLOW_UP_FRAMES:
         self.v_ref = v_model - self.dv
         self.follow_up_frames = 0
-        dv_cap = max(min(self.frac * self.v_ref, v_cruise - self.v_ref), 0.0)
+        dv_cap = max(min(self.frac * self.v_ref, v_cruise - self.v_ref, self.max_speed - self.v_ref), 0.0)
     else:
       self.follow_up_frames = 0
     self.dv = min(self.dv + GROW_RATE * self.dt, dv_cap)

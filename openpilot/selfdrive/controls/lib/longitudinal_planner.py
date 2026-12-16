@@ -11,7 +11,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
-from openpilot.selfdrive.controls.lib.speed_boost import SpeedBoost, PARAM_REFRESH_FRAMES, preset_fraction
+from openpilot.selfdrive.controls.lib.speed_boost import SpeedBoost, PARAM_REFRESH_FRAMES, preset_fraction, speed_window
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource, MPC_SOURCES
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
@@ -121,6 +121,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
   def _update_speed_boost_setting(self) -> None:
     if self.speed_boost_frame % PARAM_REFRESH_FRAMES == 0:
       self.speed_boost.set_fraction(preset_fraction(self.params.get("ModelSpeedBoost", return_default=True)))
+      self.speed_boost.set_speed_window(*speed_window(self.params.get("ModelSpeedBoostMinSpeed", return_default=True),
+                                                      self.params.get("ModelSpeedBoostMaxSpeed", return_default=True)))
     self.speed_boost_frame += 1
 
   def _apply_speed_boost(self, sm, a_e2e: float, curve_offset: float, v_cruise: float) -> float:

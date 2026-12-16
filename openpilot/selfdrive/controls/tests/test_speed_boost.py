@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from openpilot.common.constants import CV
-from openpilot.selfdrive.controls.lib.speed_boost import (SpeedBoost, preset_fraction, T_IDXS, A_SCRUB_MAX, A_UP_MAX, MIN_SPEED,
+from openpilot.selfdrive.controls.lib.speed_boost import (SpeedBoost, preset_fraction, T_IDXS, A_SCRUB_MAX, A_UP_MAX, MIN_SPEED, MAX_SPEED,
+                                                          speed_window,
                                                           PRESETS)
 
 DT = 0.05
@@ -183,3 +184,41 @@ def test_follows_the_model_up_when_it_really_wants_more():
 def test_mph_sanity():
   # 10% at 40 mph is about 4 mph
   assert 40 * CV.MPH_TO_MS * 0.10 / CV.MPH_TO_MS == pytest.approx(4.0)
+
+
+def test_speed_window_parse():
+  mph = CV.MPH_TO_MS
+  assert speed_window(20, 80) == pytest.approx((20 * mph, 80 * mph))
+  assert speed_window(None, "x") == pytest.approx((20 * mph, 80 * mph))  # defaults
+  assert speed_window(70, 40) == pytest.approx((60 * mph, 65 * mph))  # min clipped to 60, max kept 5 mph above it
+  assert speed_window(-5, 500) == pytest.approx((0.0, 100 * mph))
+
+
+def test_no_growth_above_max_speed_and_scrubs_when_crossing_it():
+  sb = SpeedBoost(DT)
+  sb.set_fraction(0.10)
+  v_pref = MAX_SPEED + 1.0
+  _, trace = drive(sb, v_pref, v_pref, 0.95, 20.0, v_cruise=60.0)
+  assert all(t[2] == 0.0 for t in trace)
+
+  sb2 = SpeedBoost(DT)
+  sb2.set_fraction(0.10)
+  v_pref = MAX_SPEED - 3.0  # 10% would carry it past the max
+  v, trace = drive(sb2, v_pref, v_pref, 0.95, 60.0, v_cruise=60.0)
+  assert v == pytest.approx(MAX_SPEED, abs=0.3)  # boosted up to the max and held there, no flip-flop
+  assert not any(t[3] == 'scrub' for t in trace[200:])
+
+
+def test_custom_window_moves_the_limits():
+  sb = SpeedBoost(DT)
+  sb.set_fraction(0.10)
+  sb.set_speed_window(*speed_window(10, 80))
+  v_pref = 15 * CV.MPH_TO_MS  # below the default 20 mph minimum, inside the custom one
+  v, _ = drive(sb, v_pref, v_pref, 0.95, 60.0)
+  assert v == pytest.approx(v_pref * 1.10, abs=0.35)
+
+  sb.reset()
+  sb.set_speed_window(*speed_window(20, 40))
+  v_pref = 45 * CV.MPH_TO_MS  # above a custom 40 mph max
+  v, trace = drive(sb, v_pref, v_pref, 0.95, 20.0, v_cruise=60.0)
+  assert all(t[2] == 0.0 for t in trace)
