@@ -11,8 +11,9 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.selfdrive.controls.lib.speed_boost import SpeedBoost, PARAM_REFRESH_FRAMES, preset_fraction
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource, MPC_SOURCES
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
@@ -75,6 +76,12 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.dt = dt
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
+    # Model Speed Boost (ModelSpeedBoost, percent): the model cruises that much faster than it picks; see speed_boost.py
+    self.speed_boost = SpeedBoost(dt)
+    self.speed_boost_frame = 0
+    # which candidate won last frame. Mid-update mpc.source only says which lead obstacle is nearer (always lead0 or
+    # lead1, even with no lead), so "the follow planner is binding" has to come from the previous selection.
+    self.last_plan_source = LongitudinalPlanSource.cruise
     # Model off ("Use Legacy (Chill) Speed Control" on): the model's acceleration request is left out of the planner,
     # as in the old Chill mode. A key that was never written (fresh params, simulations, replay) reads as off, so the
     # model stays on, the upstream behaviour.
@@ -108,7 +115,28 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
         self.model_switch_blending = not reset_state
         # the boost only acts on the model's request and is not updated while it is left out: start it from zero
         self.accel_boost.reset()
+        self.speed_boost.reset()
     self.model_switch_frame += 1
+
+  def _update_speed_boost_setting(self) -> None:
+    if self.speed_boost_frame % PARAM_REFRESH_FRAMES == 0:
+      self.speed_boost.set_fraction(preset_fraction(self.params.get("ModelSpeedBoost", return_default=True)))
+    self.speed_boost_frame += 1
+
+  def _apply_speed_boost(self, sm, a_e2e: float, curve_offset: float, v_cruise: float) -> float:
+    v_ego = sm['carState'].vEgo
+    lead = sm['radarState'].leadOne
+    # a lead that won the planner last frame, is within 2 s, or closes in under 8 s ends the boost at once
+    lead_block = self.last_plan_source in MPC_SOURCES
+    if lead.present:
+      closing = v_ego - lead.vLead
+      lead_block = lead_block or lead.dRel < 2.0 * max(v_ego, 1.0) or (closing > 0.5 and lead.dRel / closing < 8.0)
+    md = sm['modelV2']
+    pos_x_last = md.position.x[-1] if len(md.position.x) else 0.0
+    pos_t_last = md.position.t[-1] if len(md.position.t) else 0.0
+    return self.speed_boost.update(a_e2e, v_ego, v_cruise, md.velocity.x, md.orientationRate.z, pos_x_last, pos_t_last,
+                                   bool(md.action.shouldStop), curve_offset, lead_block,
+                                   bool(sm['carState'].leftBlinker or sm['carState'].rightBlinker))
 
   def update(self, sm):
     LongitudinalPlannerSP.update(self, sm)
@@ -131,6 +159,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     reset_state = reset_state or not v_cruise_initialized
 
     self._update_model_controls_speed(v_ego, reset_state)
+    self._update_speed_boost_setting()
 
     if reset_state:
       self.model_switch_blending = False
@@ -138,6 +167,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       self.output_a_target = np.clip(sm['carState'].aEgo, ACCEL_MIN, ACCEL_MAX)
       self.a_cruise = self.output_a_target
       self.accel_boost.reset()
+      self.speed_boost.reset()
       self.curve_speed.reset()
 
     # Prevent divergence, smooth in current v_ego
@@ -195,6 +225,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     if self.model_controls_speed:
       output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+      output_a_target_e2e = self._apply_speed_boost(sm, output_a_target_e2e, curve_offset, v_cruise)
       if self.model_switch_blending:
         # just switched on: bring the model's braking in gradually. Only the model's request is held back;
         # braking for a lead car is never delayed.
@@ -204,6 +235,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
+    self.last_plan_source = self.mpc.source
     if self.model_switch_blending and not self.model_controls_speed:
       # just switched off: the model's braking went away, so let the acceleration rise gradually. This only ever
       # asks for less acceleration than the plan, never less braking.
