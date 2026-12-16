@@ -1,13 +1,49 @@
 from openpilot.cereal import log
 
 from openpilot.system.ui.widgets.scroller import NavScroller
-from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMultiParamToggle
+from openpilot.common.params import Params
+from openpilot.selfdrive.controls.lib.speed_boost import PRESETS
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl, BigMultiParamToggle
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
+
+
+def speed_boost_label(pct: int) -> str:
+  return "off" if pct == 0 else f"+{pct}%"
+
+
+class SpeedBoostButton(BigButton):
+  """Model Speed Boost: each tap steps to the next preset (off, +5% ... +20%, then off again)."""
+  PARAM = "ModelSpeedBoost"
+
+  def __init__(self):
+    super().__init__("model speed boost", "",
+                     description="The model still picks the speed and every slowdown;\n" +
+                                 "this makes it cruise that much faster. Your set speed stays the max.\n" +
+                                 "Builds up above 20 mph (30 km/h), eases off before curves and slowdowns,\n" +
+                                 "drops at once for a car ahead or a stop. Tap to step through the presets.")
+    self._params = Params()
+    self.refresh()
+
+  def _current(self) -> int:
+    try:
+      pct = int(self._params.get(self.PARAM, return_default=True))
+    except (TypeError, ValueError):
+      pct = 0
+    return pct if pct in PRESETS else 0
+
+  def refresh(self):
+    self.set_value(speed_boost_label(self._current()))
+
+  def _handle_mouse_release(self, mouse_pos):
+    super()._handle_mouse_release(mouse_pos)
+    nxt = PRESETS[(PRESETS.index(self._current()) + 1) % len(PRESETS)]
+    self._params.put(self.PARAM, nxt)
+    self.set_value(speed_boost_label(nxt))
 
 
 class DrivingLayoutMici(NavScroller):
@@ -27,6 +63,7 @@ class DrivingLayoutMici(NavScroller):
                                                                     "It will not slow for stop lights, stop signs or curves.\n" +
                                                                     "Above 20 mph (30 km/h), tap MAX to show it, then again to switch.\n" +
                                                                     "The set speed and distance bars are light blue while it is on.")
+    self._speed_boost = SpeedBoostButton()
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -42,6 +79,7 @@ class DrivingLayoutMici(NavScroller):
       self._initial_cruise_speed,
       self._curve_speed_toggle,
       self._model_controls_speed_toggle,
+      self._speed_boost,
       always_on_dm_toggle,
       ldw_toggle,
       green_light_chime,
@@ -93,6 +131,9 @@ class DrivingLayoutMici(NavScroller):
         w.set_visible(long_avail)
       # like the sunnylink setting, this only changes while parked
       self._model_controls_speed_toggle.set_enabled(lambda: ui_state.is_offroad())
+      # the boost acts on the model's speed: only shown while the model controls it (legacy speed control off)
+      self._speed_boost.set_visible(lambda: ui_state.has_longitudinal_control and not ui_state.params.get_bool("LegacySpeedControl"))
+    self._speed_boost.refresh()
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:

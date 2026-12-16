@@ -904,6 +904,48 @@
               ]
             },
             {
+              "key": "ModelSpeedBoost",
+              "widget": "multiple_button",
+              "title": "Model Speed Boost",
+              "description": "The driving model still picks the speed and every slowdown; this makes it cruise that much faster than it would on its own. Your set speed stays the maximum. The boost builds up over a few seconds above 20 mph/30 km/h, eases off ahead of curves and slowdowns, and drops right away for a car ahead or a stop. Has no effect with Legacy (Chill) Speed Control on. Can be changed while driving.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 5,
+                  "label": "+5%"
+                },
+                {
+                  "value": 10,
+                  "label": "+10%"
+                },
+                {
+                  "value": 15,
+                  "label": "+15%"
+                },
+                {
+                  "value": 20,
+                  "label": "+20%"
+                }
+              ],
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "LegacySpeedControl",
+                  "equals": false
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "SPStopDistance",
               "widget": "option",
               "title": "Minimum Stop Distance",
