@@ -377,6 +377,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LegacySpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},
     // Model Speed Boost: percent the model cruises above the speed it picks (0, 5, 10, 15, 20)
     {"ModelSpeedBoost", {PERSISTENT | BACKUP, INT, "0"}},
+    {"ModelSpeedBoostMinSpeed", {PERSISTENT | BACKUP, INT, "20"}},  // mph; no boost below
+    {"ModelSpeedBoostMaxSpeed", {PERSISTENT | BACKUP, INT, "80"}},  // mph; no boost above
 
     // Live-learning cruise speed correction
     {"SPLiveSpeedCorrectionEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},

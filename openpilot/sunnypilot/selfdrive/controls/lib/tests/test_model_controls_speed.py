@@ -75,8 +75,9 @@ class SettingParams:
     return not self.model_controls_speed
 
   def get(self, key, return_default=False):
-    assert key == "ModelSpeedBoost"  # Model Speed Boost off: these tests are about the model on / off switch
-    return 0
+    # Model Speed Boost off: these tests are about the model on / off switch
+    assert key in ("ModelSpeedBoost", "ModelSpeedBoostMinSpeed", "ModelSpeedBoostMaxSpeed")
+    return {"ModelSpeedBoost": 0, "ModelSpeedBoostMinSpeed": 20, "ModelSpeedBoostMaxSpeed": 80}[key]
 
 
 def _planner(monkeypatch, raw, cruise, lead):
