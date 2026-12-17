@@ -49,6 +49,9 @@ static uint32_t rivian_compute_checksum(const CANPacket_t *msg) {
 static uint8_t rivian_prev_user_adas_request = 0U;
 // "Use enhanced Rivian MADS" setting. Off, MADS here is stock: no stalk MADS toggle.
 static bool rivian_enhanced_mads = false;
+// Extended torque limits: the driver picked a steering tune other than Stock (Advanced Controls). Only a truck on
+// torque control can have it; with the angle channel it is ignored and the torque limits stay stock.
+static bool rivian_extended_torque = false;
 
 static bool rivian_get_quality_flag_valid(const CANPacket_t *msg) {
   bool valid = false;
@@ -170,6 +173,29 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .has_steer_req_tolerance = true,
   };
 
+  // The ceiling of the driver-selectable steering tunes, only with the extended torque flag. openpilot keeps every
+  // tune at or below the carcontroller lookup [9,13,25,27]->[440,420,325,305] with rates up 4 / down 7 (steer_tune.py).
+  // A flat 440 below 13 m/s covers the 9 m/s point (440) and the 13 m/s point (420), then it tracks the highway points
+  // exactly: >= software at every speed. Panda lookups are fixed at 3 points. Everything else matches the stock limits.
+  const TorqueSteeringLimits RIVIAN_EXTENDED_STEERING_LIMITS = {
+    .max_torque = 440,
+    .dynamic_max_torque = true,
+    .max_torque_lookup = {
+      {13.f, 25.f, 27.f},
+      {440.0f, 325.0f, 305.0f},
+    },
+    .max_rate_up = 4,
+    .max_rate_down = 7,
+    .max_rt_delta = 125,
+    .driver_torque_multiplier = 2,
+    .driver_torque_allowance = 100,
+    .type = TorqueDriverLimited,
+    .min_valid_request_frames = 89,
+    .max_invalid_request_frames = 2,
+    .min_valid_request_rt_interval = 810000,
+    .has_steer_req_tolerance = true,
+  };
+
   const LongitudinalLimits RIVIAN_LONG_LIMITS = {
     .max_accel = 200,
     .min_accel = -350,
@@ -193,7 +219,13 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     int desired_torque = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
     bool steer_req = GET_BIT(msg, 28U);
 
-    if (steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS)) {
+    bool violation;
+    if (rivian_extended_torque) {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_EXTENDED_STEERING_LIMITS);
+    } else {
+      violation = steer_torque_cmd_checks(desired_torque, steer_req, RIVIAN_STEERING_LIMITS);
+    }
+    if (violation) {
       tx = false;
     }
   }
@@ -256,6 +288,10 @@ static safety_config rivian_init(uint16_t param) {
   // ALLOW_DEBUG so the angle channel works on release pandas.
   const uint16_t FLAG_RIVIAN_ANGLE_CONTROL = 4U;
   const bool rivian_angle = GET_FLAG(param, FLAG_RIVIAN_ANGLE_CONTROL);
+
+  // sunnypilot param, read on release pandas too (the tune is a driver setting, not a development toggle)
+  const uint16_t RIVIAN_PARAM_SP_EXTENDED_TORQUE = 2;
+  rivian_extended_torque = GET_FLAG(safety_setup.current_safety_param_sp, RIVIAN_PARAM_SP_EXTENDED_TORQUE) && !rivian_angle;
 
   // Deliberately asymmetric: openpilot longitudinal stays behind ALLOW_DEBUG (alpha long is a development-only
   // toggle, as upstream), while the angle channel above is read on release pandas too.

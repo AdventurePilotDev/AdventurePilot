@@ -9,6 +9,7 @@ import json
 from openpilot.cereal import custom, messaging
 from opendbc.car.structs import car
 from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDINAL_CAR
+from opendbc.car.rivian.values import RivianFlags
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
@@ -46,6 +47,7 @@ CAPABILITY_FIELDS = (
   "hyundai_alpha_long_available",
   "toyota_tss2",
   "custom_model_active",
+  "rivian_angle_harness",
 )
 
 CAPABILITY_LABELS: dict[str, str] = {
@@ -70,6 +72,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
   "toyota_tss2": "Toyota TSS2 platform",
   "custom_model_active": "Non-Default model selected",
+  "rivian_angle_harness": "Rivian angle-steering harness",
 }
 
 # Fields read from the car (CarParams*, CarPlatformBundle). Until a car is seen these stay at
@@ -89,6 +92,7 @@ CAR_CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "rivian_angle_harness",
 )
 
 # Explicit defaults for non-boolean capability fields
@@ -134,6 +138,10 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
     elif CP is not None:
       caps["subaru_has_sng"] = not bool(CP.flags & (SubaruFlags.GLOBAL_GEN2 | SubaruFlags.HYBRID))
       caps["has_stop_and_go"] = caps["subaru_has_sng"]
+
+  elif brand == "rivian":
+    if CP is not None:
+      caps["rivian_angle_harness"] = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
 
   elif brand == "toyota":
     if bundle_platform:

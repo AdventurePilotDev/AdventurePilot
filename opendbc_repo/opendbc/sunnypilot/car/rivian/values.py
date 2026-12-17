@@ -14,3 +14,4 @@ class RivianFlagsSP(IntFlag):
 
 class RivianSafetyFlagsSP:
   ENHANCED_MADS = 1
+  EXTENDED_TORQUE = 2  # a steering tune other than Stock: the panda allows steer_tune.CEILING (torque control only)
