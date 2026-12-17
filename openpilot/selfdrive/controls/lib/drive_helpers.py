@@ -80,11 +80,29 @@ def get_lat_smooth_seconds(v_ego: float, max_seconds: float) -> float:
 # Below that speed a model's curvature request is mostly noise: on the R1 with Chronos 1.1 it swings by
 # +-0.03-0.05 (30-100 deg of wheel on an angle car) while the model's own planned path stays within 0.1 m of
 # straight, so the wheel ends up turned at a stop and swings side to side on the pull-away. While the planned
-# path is straight, hold the curvature the command had when speed fell below the hold speed. A path that bends
-# (a turn from a stop) passes the model straight through, and the hold follows it.
+# path is straight the hold replaces the request with a calm value:
+#  - on entry it eases from the last command to the request's average over the approach (CRAWL_AVG_TAU), so it
+#    does not freeze one instant of a wiggle (Dec 16: latched 5.5 deg off centre and kept it for a 25 s stop);
+#  - while moving it eases (CRAWL_TRACK_TAU) toward the curvature of the planned path itself, fitted
+#    CRAWL_FIT_X ahead, when the plan is long enough to trust (CRAWL_TRACK_MIN_PLAN). The path is far steadier than
+#    the curvature output; on a short plan (stopping) a few cm of path noise is a large curvature, so it just holds.
+#    At a standstill it holds, so the wheel stays still at a stop;
+#  - on the way out (speed back above the hold speed) it crossfades to the live request over CRAWL_BLEND_S rather
+#    than stepping (Dec 16: the step swung the wheel 31 deg in 0.6 s at 7-10 mph). A path that bends (a turn from a
+#    stop) leaves the hold the same way, over the shorter CRAWL_BLEND_BEND_S.
+# Offline on four comma 4 drives (mreplay/crawlhold_eval.py): launch swing median 15-28 -> 5-14 deg, the Dec 16
+# approach wheel 6.2 -> 3.6 deg and its frozen crawl 9.8 -> 5 s, turns from a stop unchanged (<0.2% lag).
 CRAWL_STRAIGHT_Y = 0.3  # m, |planned lateral offset| at min(10 m, end of plan) that still counts as straight
 CRAWL_PLAN_X = 10.0  # m
 CRAWL_MIN_PLAN_X = 3.0  # m, a plan shorter than this (stopping) has no direction to follow: hold
+CRAWL_AVG_TAU = 1.5  # s, approach average the hold eases to on entry
+CRAWL_LATCH_TAU = 0.5  # s, how fast it eases there
+CRAWL_TRACK_TAU = 2.0  # s
+CRAWL_FIT_X = (4.0, 15.0)  # m
+CRAWL_TRACK_MIN_PLAN = 10.0  # m
+CRAWL_TRACK_MIN_SPEED = 0.3  # m/s, hold still below this
+CRAWL_BLEND_S = 2.0  # s
+CRAWL_BLEND_BEND_S = 0.5  # s
 
 
 def plan_is_straight(plan_x: np.ndarray, plan_y: np.ndarray) -> bool:
@@ -93,19 +111,67 @@ def plan_is_straight(plan_x: np.ndarray, plan_y: np.ndarray) -> bool:
   return bool(abs(np.interp(min(CRAWL_PLAN_X, plan_x[-1]), plan_x, plan_y)) < CRAWL_STRAIGHT_Y)
 
 
+def plan_curvature(plan_x: np.ndarray, plan_y: np.ndarray) -> float | None:
+  """Least-squares curvature of the planned path (y = k x^2 / 2) over CRAWL_FIT_X; None if the plan is too short."""
+  if plan_x[-1] < CRAWL_TRACK_MIN_PLAN:
+    return None
+  m = (plan_x >= CRAWL_FIT_X[0]) & (plan_x <= CRAWL_FIT_X[1])
+  if m.sum() < 3:
+    return None
+  x2 = plan_x[m] ** 2
+  return float(2.0 * np.sum(plan_y[m] * x2) / np.sum(x2 * x2))
+
+
+def _ease(val: float, target: float, tau: float, dt: float) -> float:
+  return val + (1.0 - np.exp(-dt / tau)) * (target - val)
+
+
 class CrawlHold:
   def __init__(self):
-    self.hold: float | None = None
+    self.hold: float | None = None  # the held curvature while holding, and the crossfade's start on the way out
+    self.holding = False
+    self.weight = 0.0  # of the hold value in the output: 1 while holding, falls to 0 over the crossfade
+    self.blend_step = 0.0
+    self.avg: float | None = None  # average of the request while above the hold speed
+    self.latch_to: float | None = None
+    self.was_above = False
+
+  def reset(self) -> None:
+    self.__init__()
 
   def update(self, curvature: float, prev_curvature: float, v_ego: float, plan_x: np.ndarray, plan_y: np.ndarray,
-             hold_speed: float, lat_active: bool) -> float:
+             hold_speed: float, lat_active: bool, dt: float = DT_MDL) -> float:
     """curvature: this frame's request (already smoothed); prev_curvature: last frame's output."""
-    if hold_speed <= 0.0 or not lat_active or v_ego >= hold_speed:
-      self.hold = None
+    if hold_speed <= 0.0 or not lat_active:
+      self.reset()
       return curvature
-    if self.hold is None:
-      self.hold = prev_curvature
-    if plan_is_straight(plan_x, plan_y):
+
+    above = v_ego >= hold_speed
+    if above:
+      self.avg = curvature if self.avg is None else _ease(self.avg, curvature, CRAWL_AVG_TAU, dt)
+    straight = plan_is_straight(plan_x, plan_y)
+
+    if not above and straight:
+      if not self.holding:
+        self.hold = prev_curvature
+        # coming down through the hold speed: settle on the approach average, not on the last instant
+        self.latch_to = self.avg if self.was_above and self.weight <= 0.0 else None
+        self.holding = True
+      target = plan_curvature(plan_x, plan_y) if v_ego > CRAWL_TRACK_MIN_SPEED else None
+      if target is not None:
+        self.latch_to = None
+        self.hold = _ease(self.hold, target, CRAWL_TRACK_TAU, dt)
+      elif self.latch_to is not None:
+        self.hold = _ease(self.hold, self.latch_to, CRAWL_LATCH_TAU, dt)
+      self.weight = 1.0
+      self.was_above = above
       return self.hold
-    self.hold = curvature
-    return curvature
+
+    self.was_above = above
+    if self.holding:  # just left the hold: crossfade from it to the live request
+      self.holding = False
+      self.blend_step = dt / (CRAWL_BLEND_S if straight else CRAWL_BLEND_BEND_S)
+    if self.weight <= 0.0 or self.hold is None:
+      return curvature
+    self.weight = max(self.weight - self.blend_step, 0.0)
+    return self.weight * self.hold + (1.0 - self.weight) * curvature
