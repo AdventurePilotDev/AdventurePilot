@@ -123,7 +123,7 @@ def plan_curvature(plan_x: np.ndarray, plan_y: np.ndarray) -> float | None:
 
 
 def _ease(val: float, target: float, tau: float, dt: float) -> float:
-  return val + (1.0 - np.exp(-dt / tau)) * (target - val)
+  return float(val + (1.0 - np.exp(-dt / tau)) * (target - val))
 
 
 class CrawlHold:
@@ -141,7 +141,11 @@ class CrawlHold:
 
   def update(self, curvature: float, prev_curvature: float, v_ego: float, plan_x: np.ndarray, plan_y: np.ndarray,
              hold_speed: float, lat_active: bool, dt: float = DT_MDL) -> float:
-    """curvature: this frame's request (already smoothed); prev_curvature: last frame's output."""
+    """curvature: this frame's request (already smoothed); prev_curvature: last frame's output.
+    Always returns a plain float: modeld writes it straight into a capnp field, which rejects numpy scalars."""
+    return float(self._update(curvature, prev_curvature, v_ego, plan_x, plan_y, hold_speed, lat_active, dt))
+
+  def _update(self, curvature, prev_curvature, v_ego, plan_x, plan_y, hold_speed, lat_active, dt):
     if hold_speed <= 0.0 or not lat_active:
       self.reset()
       return curvature

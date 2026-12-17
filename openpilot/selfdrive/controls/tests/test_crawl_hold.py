@@ -104,3 +104,15 @@ class TestCrawlHold:
     k = h.update(0.01, 0.0, 3.2, X, STRAIGHT, 3.0, True)
     k = h.update(0.01, k, 3.2, X, STRAIGHT, 3.0, True)
     assert h.update(0.05, k, 2.9, MID_X, STRAIGHT, 3.0, True) == k
+
+
+def test_always_returns_a_plain_float():
+  # modeld assigns the result to a capnp field, which raises on numpy scalars (crashed modeld on the bench)
+  h = CrawlHold()
+  seq = [(np.float32(0.004), 4.0, X, STRAIGHT), (np.float32(0.03), 2.9, MID_X, STRAIGHT), (np.float32(0.03), 2.0, X, gentle(0.001)),
+         (np.float32(0.03), 0.0, X, gentle(0.001)), (np.float32(0.01), 3.2, X, STRAIGHT), (np.float32(0.02), 2.0, X, BEND)]
+  prev = 0.0
+  for k, v, px, py in seq * 5:
+    prev = h.update(k, prev, v, px, py, 3.0, True)
+    assert type(prev) is float
+  assert type(CrawlHold().update(np.float32(0.01), 0.0, 1.0, X, STRAIGHT, 0.0, True)) is float
