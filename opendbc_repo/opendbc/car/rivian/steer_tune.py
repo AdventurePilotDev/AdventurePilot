@@ -35,6 +35,11 @@ LOW_POINTS = (0, 1)   # 9 and 13 m/s: the low-speed boost
 HIGH_POINTS = (2, 3)  # 25 and 27 m/s: the highway boost
 DELTA_UP_RANGE = (CarControllerParams.STEER_DELTA_UP, 4)        # 3-4
 DELTA_DOWN_RANGE = (CarControllerParams.STEER_DELTA_DOWN, 7)    # 5-7
+# low-pass on the requested torque for every extended tune, rc (s) by speed (m/s): the 2026 aggressive tune's filter,
+# which that tune was driven with. The torque controller's output is scaled by the cap, so a higher cap is also a
+# higher loop gain; unfiltered, the extended tunes chatter at low and mid speed (seen at 11-16 m/s on Aggressive,
+# 2026-12). Off from 20 m/s, where the cap barely moves.
+TORQUE_FILTER_RC = ((5., 10., 20.), (0.2, 0.1, 0.0))
 
 
 @dataclass(frozen=True)
