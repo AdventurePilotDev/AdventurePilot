@@ -354,6 +354,39 @@ jobs:
                  "${BUILD_DIR}/openpilot/system/loggerd/"
           touch "${BUILD_DIR}/prebuilt"
 
+          # --- tests: Jetlink without the hardware ---
+          # Here, not on a dev machine: our adapter's tests import manager, msgq and params, which only this
+          # compiled tree has. Fails the build: they catch what a sync breaks silently (a modeld losing its Jetlink
+          # calls, the adapter drifting from the pinned jetlink's interface, a hook that raises with no jetlink).
+          #   ours:    the adapter against jetlink's fork kit (jetlink.openpilot.testing), both modelds' seams
+          #   jetlink: its own openpilot-side suite at the commit we pin (fakes only, no USB)
+          # pytest isn't in uv.lock; install it into the build venv only (the output tree never sees it).
+          uv pip install --quiet --python "${VIRTUAL_ENV}/bin/python" 'pytest>=8,<10' 'pytest-mock>=3.14,<4'
+          export PYTHONDONTWRITEBYTECODE=1
+          # The tests run on a copy of the tree outside /data: jetlink's test guard fails any test that opens a path
+          # under /data/ (on a device, its own params and tree), the build has to sit at /data/openpilot for its
+          # RUNPATHs, and pytest and the importer resolve symlinks, so a link outside /data isn't enough. Hard links
+          # where the filesystem allows (no space), else a real copy.
+          TESTROOT=$(mktemp -d)
+          APT="${TESTROOT}/openpilot"
+          cp -al "${BUILD_DIR}" "${APT}" 2>/dev/null || { rm -rf "${APT}"; rsync -a --exclude=.git "${BUILD_DIR}/" "${APT}/"; }
+          # the submodule package links launch_chffrplus.sh makes on the device (opendbc, msgq, jetlink, ...)
+          PKGLINKS="${TESTROOT}/pkgs"; mkdir "${PKGLINKS}"
+          for r in msgq opendbc rednose teleoprtc tinygrad jetlink; do ln -sfn "${APT}/${r}_repo/${r}" "${PKGLINKS}/${r}"; done
+          # /AGNOS makes openpilot (and jetlink) take the comma code paths, which read the device tree and sysfs a
+          # container doesn't have. The build is done, so set it aside while the tests run: they take their PC
+          # paths, as on a dev machine, on AGNOS's own Python and libraries. Put back before the output guards.
+          mv /AGNOS /AGNOS.tests-aside
+          # tinygrad on CPU: on a PC path it otherwise walks /sys/bus/pci for a GPU, which the guard counts too
+          export DEV=CPU CPU=1
+          echo "=== Jetlink tests: adapter ==="
+          (cd "${TESTROOT}" && PYTHONPATH="${APT}:${PKGLINKS}" python -m pytest -q -p no:cacheprovider \
+            --rootdir="${APT}" "${APT}/openpilot/sunnypilot/jetlink_adapter/tests")
+          echo "=== Jetlink tests: jetlink's openpilot side ==="
+          (cd "${APT}/jetlink_repo" && PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/openpilot)
+          mv /AGNOS.tests-aside /AGNOS
+          rm -rf "${TESTROOT}"; unset PYTHONDONTWRITEBYTECODE DEV CPU
+
           # --- prepare output (same exclusions as the 3X workflow) ---
           OUTPUT_DIR=/workspace/output
           rm -rf "${OUTPUT_DIR}"
