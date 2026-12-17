@@ -56,6 +56,17 @@ def _percent_label(v: int) -> str:
   return f"{v}%"
 
 
+def _mph_label(v: int) -> str:
+  # stored in mph; shown in km/h when metric is on
+  return f"{round(v * CV.MPH_TO_KPH)} km/h" if ui_state.is_metric else f"{v} mph"
+
+
+def _speed_boost_label(v: int) -> str:
+  if v == 0:
+    return tr("Off")
+  return f"+{v}%"
+
+
 def _t_follow_offset_label(v: int) -> str:
   if v == 0:
     return tr("Default")
@@ -100,6 +111,38 @@ class CruiseLayout(Widget):
       # A callable, re-read each frame, so the tap speed follows the metric setting.
       description=lambda: tr('Off (default): the driving model can slow the car below the set speed, as in Experimental Mode. On: cruise holds the set speed and slows only for a lead car, like the old Chill mode. With it on the car will not slow for stop lights, stop signs or curves; turn on Curve Speed Control for curves. Can only be changed here while parked. While driving above {speed}, tap the MAX box to switch it; the set speed shows light blue while it is on.').format(speed="30 km/h" if ui_state.is_metric else "20 mph"),  # noqa: E501
       param="LegacySpeedControl")
+
+    self.speed_boost_option = option_item_sp(
+      title=tr("Model Speed Boost"),
+      description=tr('The driving model still picks the speed and every slowdown; this makes it cruise that much faster than it would on its own. Your set speed stays the maximum. The boost builds up over a few seconds between the minimum and maximum speeds below (default 20-80 mph), eases off ahead of curves and slowdowns, and drops right away for a car ahead or a stop. Off with Legacy (Chill) Speed Control. Can be changed while driving.'),  # noqa: E501
+      param="ModelSpeedBoost",
+      min_value=0,
+      max_value=20,
+      value_change_step=5,
+      label_callback=_speed_boost_label,
+      inline=True)
+
+    self.speed_boost_min_speed = option_item_sp(
+      title=tr("Speed Boost: Minimum Speed"),
+      description=tr("No boost below this speed; the boost eases off as you slow past it. Default 20 mph (32 km/h). " +
+                     "Value is in mph; shown in km/h when metric is active."),
+      param="ModelSpeedBoostMinSpeed",
+      min_value=0,
+      max_value=60,
+      value_change_step=5,
+      label_callback=_mph_label,
+      inline=True)
+
+    self.speed_boost_max_speed = option_item_sp(
+      title=tr("Speed Boost: Maximum Speed"),
+      description=tr("No boost above this speed: the boosted speed never goes past it, and the boost eases off if the " +
+                     "model itself goes faster. Default 80 mph (129 km/h). Value is in mph; shown in km/h when metric is active."),
+      param="ModelSpeedBoostMaxSpeed",
+      min_value=30,
+      max_value=100,
+      value_change_step=5,
+      label_callback=_mph_label,
+      inline=True)
 
     self.custom_acc_toggle = toggle_item_sp(
       title=tr("Custom ACC Speed Increments"),
@@ -239,6 +282,9 @@ class CruiseLayout(Widget):
       self.scc_m_toggle,
       self.curve_speed_toggle,
       self.model_controls_speed_toggle,
+      self.speed_boost_option,
+      self.speed_boost_min_speed,
+      self.speed_boost_max_speed,
       self.custom_acc_toggle,
       self.custom_acc_short_increment,
       self.custom_acc_long_increment,
@@ -317,6 +363,13 @@ class CruiseLayout(Widget):
         self.curve_speed_toggle.action_item.set_enabled(has_long)
         self.following_time_offset.action_item.set_enabled(has_long and ui_state.is_offroad())
         self.model_controls_speed_toggle.action_item.set_enabled(has_long and ui_state.is_offroad())
+        model_speed = has_long and not ui_state.params.get_bool("LegacySpeedControl")
+        self.speed_boost_option.set_visible(model_speed)
+        self.speed_boost_option.action_item.set_enabled(model_speed)
+        boost_on = model_speed and (ui_state.params.get("ModelSpeedBoost", return_default=True) or 0) > 0
+        for w in (self.speed_boost_min_speed, self.speed_boost_max_speed):
+          w.set_visible(boost_on)
+          w.action_item.set_enabled(boost_on)
         self.lead_sensitivity_toggle.action_item.set_enabled(has_long)
         self.stop_distance_option.action_item.set_enabled(has_long and ui_state.is_offroad())
         self.stop_distance_personality.action_item.set_enabled(has_long and ui_state.is_offroad())
@@ -344,6 +397,11 @@ class CruiseLayout(Widget):
         self.curve_speed_toggle.action_item.set_enabled(False)
         self.following_time_offset.action_item.set_enabled(False)
         self.model_controls_speed_toggle.action_item.set_enabled(False)
+        self.speed_boost_option.set_visible(False)
+        self.speed_boost_option.action_item.set_enabled(False)
+        for w in (self.speed_boost_min_speed, self.speed_boost_max_speed):
+          w.set_visible(False)
+          w.action_item.set_enabled(False)
         self.lead_sensitivity_toggle.action_item.set_enabled(False)
         self.stop_distance_option.action_item.set_enabled(False)
         self.stop_distance_personality.action_item.set_enabled(False)
@@ -385,6 +443,11 @@ class CruiseLayout(Widget):
       self.rivian_button_offset.action_item.set_enabled(False)
       self.following_time_offset.action_item.set_enabled(False)
       self.model_controls_speed_toggle.action_item.set_enabled(False)
+      self.speed_boost_option.set_visible(False)
+      self.speed_boost_option.action_item.set_enabled(False)
+      for w in (self.speed_boost_min_speed, self.speed_boost_max_speed):
+        w.set_visible(False)
+        w.action_item.set_enabled(False)
       self.lead_sensitivity_toggle.action_item.set_enabled(False)
       self.stop_distance_option.action_item.set_enabled(False)
       self.stop_distance_personality.action_item.set_enabled(False)

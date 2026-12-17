@@ -17,6 +17,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.selfdrive.controls.lib.speed_boost import SpeedBoost
 from openpilot.selfdrive.controls.lib.longitudinal_planner import (LongitudinalPlanner, T_IDXS_MPC, get_max_accel, limit_accel_in_turns,
                                                                    A_CRUISE_MIN, A_CRUISE_MIN_SPEED_CAP, MODEL_SWITCH_JERK,
                                                                    MODEL_SWITCH_MIN_SPEED, MODEL_SWITCH_REFRESH_FRAMES)
@@ -73,6 +74,11 @@ class SettingParams:
     assert key == "LegacySpeedControl"
     return not self.model_controls_speed
 
+  def get(self, key, return_default=False):
+    # Model Speed Boost off: these tests are about the model on / off switch
+    assert key in ("ModelSpeedBoost", "ModelSpeedBoostMinSpeed", "ModelSpeedBoostMaxSpeed")
+    return {"ModelSpeedBoost": 0, "ModelSpeedBoostMinSpeed": 20, "ModelSpeedBoostMaxSpeed": 80}[key]
+
 
 def _planner(monkeypatch, raw, cruise, lead):
   # isolate unrelated controllers without replacing update's selection algorithms
@@ -84,6 +90,9 @@ def _planner(monkeypatch, raw, cruise, lead):
   planner.mpc = DeterministicMPC(lead)
   planner.accel_boost = AccelBoost()
   planner.curve_speed = CurveSpeed(DT_MDL)
+  planner.speed_boost = SpeedBoost(DT_MDL)
+  planner.speed_boost_frame = 0
+  planner.last_plan_source = Source.cruise
   planner.params = SettingParams()
   planner.model_controls_speed = True
   planner.model_switch_frame = 0

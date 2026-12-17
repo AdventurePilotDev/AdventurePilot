@@ -26,6 +26,14 @@ METER_TO_MILE = 0.000621371
 AHEAD_THRESHOLD = 5
 SET_SPEED_NA = 255
 KM_TO_MILE = 0.621371
+AHEAD_BOX_HEIGHT = 160
+
+# "SLA" badge under the sign whenever the speed limit mode is Assist
+SLA_BADGE_TEXT = "SLA"
+SLA_BADGE_FONT_SIZE = 36  # matches the SCC badges
+SLA_BADGE_PADDING_V = 5
+SLA_BADGE_WIDTH = 160
+SLA_BADGE_GAP = 16
 
 AssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -192,10 +200,30 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
 
     if ui_state.speed_limit_mode != SpeedLimitMode.off:
       self._draw_sign_main(sign_rect, alpha)
+      badge_top = self._sign_bottom(sign_rect) + SLA_BADGE_GAP
       if self.speed_limit_assist_state == AssistState.preActive:
         self._draw_pre_active_arrow(sign_rect)
-      else:
-        self._draw_ahead_info(sign_rect)
+      elif self._draw_ahead_info(sign_rect):
+        badge_top = sign_rect.y + sign_rect.height + 10 + AHEAD_BOX_HEIGHT + SLA_BADGE_GAP
+      self._draw_sla_badge(sign_rect.x + sign_rect.width / 2, badge_top)
+
+  @staticmethod
+  def _sign_bottom(sign_rect) -> float:
+    """The lowest point of the sign: the Vienna circle (km/h) is a little taller than the MUTCD sign (mph)."""
+    if ui_state.is_metric:
+      return sign_rect.y + sign_rect.height / 2 + (sign_rect.width + 18) / 2
+    return sign_rect.y + sign_rect.height
+
+  def _draw_sla_badge(self, center_x: float, top: float) -> None:
+    """"SLA" under the sign when the speed limit mode is Assist (issue #23), in the green of the SCC badges. It shows the
+    mode only: whether Assist is lowering the speed right now is shown by the ADJUSTED box under MAX."""
+    if ui_state.speed_limit_mode != SpeedLimitMode.assist:
+      return
+    sz = measure_text_cached(self.font_bold, SLA_BADGE_TEXT, SLA_BADGE_FONT_SIZE)
+    box = rl.Rectangle(center_x - SLA_BADGE_WIDTH / 2, top, SLA_BADGE_WIDTH, sz.y + SLA_BADGE_PADDING_V * 2)
+    rl.draw_rectangle_rounded(box, 0.2, 10, rl.Color(0, 255, 0, 255))
+    rl.draw_text_ex(self.font_bold, SLA_BADGE_TEXT, rl.Vector2(box.x + (box.width - sz.x) / 2, box.y + SLA_BADGE_PADDING_V),
+                    SLA_BADGE_FONT_SIZE, 0, rl.Color(0, 0, 0, 255))
 
   def _draw_sign_main(self, rect, alpha=1.0):
     speed_limit_warning_enabled = ui_state.speed_limit_mode is not None and ui_state.speed_limit_mode >= SpeedLimitMode.warning
@@ -285,14 +313,14 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       f_scale = 0.6 if len(sub) < 3 else 0.475
       self._draw_text_centered(self.font_bold, sub, int(box_sz * f_scale), rl.Vector2(s_rect.x + box_sz / 2, s_rect.y + box_sz / 2), white)
 
-  def _draw_ahead_info(self, sign_rect):
+  def _draw_ahead_info(self, sign_rect) -> bool:
     source_is_map = self.speed_limit_source == SpeedLimitSource.map
     valid = self.speed_limit_ahead_valid and self.speed_limit_ahead > 0 and self.speed_limit_ahead != self.speed_limit
 
     if not (valid and source_is_map):
-      return
+      return False
 
-    rect = rl.Rectangle(sign_rect.x + (sign_rect.width - 170) / 2, sign_rect.y + sign_rect.height + 10, 170, 160)
+    rect = rl.Rectangle(sign_rect.x + (sign_rect.width - 170) / 2, sign_rect.y + sign_rect.height + 10, 170, AHEAD_BOX_HEIGHT)
     rl.draw_rectangle_rounded(rect, 0.35, 10, Colors.SUB_BG)
     rl.draw_rectangle_rounded_lines_ex(rect, 0.35, 10, 3, Colors.MUTCD_LINES)
 
@@ -300,6 +328,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     self._draw_text_centered(self.font_demi, "AHEAD", 40, rl.Vector2(mid_x, rect.y + 28), Colors.GREY)
     self._draw_text_centered(self.font_bold, str(round(self.speed_limit_ahead)), 70, rl.Vector2(mid_x, rect.y + 82), Colors.WHITE)
     self._draw_text_centered(self.font_norm, self._format_dist(self.speed_limit_ahead_dist), 36, rl.Vector2(mid_x, rect.y + 134), Colors.GREY)
+    return True
 
   @staticmethod
   def _format_dist(d):

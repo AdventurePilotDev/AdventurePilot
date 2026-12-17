@@ -245,3 +245,39 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     rule_types = _flatten_rule_types(item.get("enablement"))
     assert "offroad_only" not in rule_types, f"{key} still uses offroad_only"
     assert "not_engaged" in rule_types, f"{key} missing not_engaged"
+
+
+class TestSpeedLimitAssistRivian(OpenpilotTestCase):
+  def _assist_option(self, schema):
+    item = _find_item(schema, "SpeedLimitMode")
+    assert item is not None
+    return next(o for o in item["options"] if o["value"] == 3)
+
+  def test_assist_not_blocked_for_rivian(self, schema):
+    """Issue #23: Assist is available on Rivian with openpilot longitudinal (cap mode), so no Rivian rule on it."""
+    assert "rivian" not in json.dumps(self._assist_option(schema).get("enablement", []))
+
+  def test_assist_still_needs_longitudinal(self, schema):
+    """Stock-longitudinal Rivians stay blocked through the generic longitudinal / ICBM rule."""
+    assert _references_capability_field(self._assist_option(schema).get("enablement"), "has_longitudinal_control")
+
+
+class TestSpeedLimitCustomOffsets(OpenpilotTestCase):
+  def test_custom_offset_type_option(self, schema):
+    item = _find_item(schema, "SpeedLimitOffsetType")
+    assert item is not None
+    assert any(o["value"] == 3 for o in item["options"])
+
+  def test_every_table_entry_is_editable(self, schema):
+    """Issue #23: one drive-at setting per limit, from the limit up to 20% above it, in steps of 2 km/h or 1 mph."""
+    for is_metric, limits, step in ((True, range(20, 151, 10), 2), (False, range(10, 96, 5), 1)):
+      for limit in limits:
+        key = f"SpeedLimitCustom{'Kph' if is_metric else 'Mph'}{limit}"
+        item = _find_item(schema, key)
+        assert item is not None, f"{key} not found"
+        assert (item["min"], item["max"], item["step"]) == (limit, round(limit * 1.2), step)
+        assert {"type": "param", "key": "IsMetric", "equals": is_metric} in item.get("visibility", [])
+
+  def test_value_offset_hidden_for_custom(self, schema):
+    item = _find_item(schema, "SpeedLimitValueOffset")
+    assert {"type": "param_compare", "key": "SpeedLimitOffsetType", "op": "<", "value": 3} in item.get("visibility", [])

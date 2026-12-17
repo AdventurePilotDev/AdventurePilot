@@ -27,6 +27,9 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 SLA_ACTIVE_COLOR = rl.Color(0x91, 0x9b, 0x95, 0xff)
+SLA_ADJUSTED_COLOR = rl.Color(0, 0xff, 0, 0xff)
+ADJUSTED_BOX_GAP = 20
+ADJUSTED_BOX_HEIGHT = 170
 
 
 class HudRendererSP(HudRenderer):
@@ -139,6 +142,38 @@ class HudRendererSP(HudRenderer):
       0,
       set_speed_color,
     )
+
+    self._draw_adjusted_speed(set_speed_rect, long_override)
+
+  def _draw_adjusted_speed(self, set_speed_rect: rl.Rectangle, long_override: bool) -> None:
+    """Under MAX: the speed Speed Limit Assist is holding the vehicle to, when that is below the set speed (issue #23).
+    Hidden otherwise, so it only appears while Assist is actually lowering the speed."""
+    assist = ui_state.sm['longitudinalPlanSP'].speedLimit.assist
+    if not (self.is_cruise_set and assist.active):
+      return
+    adjusted = assist.vTarget * self.speed_conv
+    if not (0. < adjusted < self.set_speed - 0.5):
+      return
+
+    rect = rl.Rectangle(set_speed_rect.x, set_speed_rect.y + set_speed_rect.height + ADJUSTED_BOX_GAP,
+                        set_speed_rect.width, ADJUSTED_BOX_HEIGHT)
+    rl.draw_rectangle_rounded(rect, 0.35, 10, COLORS.BLACK_TRANSLUCENT)
+    rl.draw_rectangle_rounded_lines_ex(rect, 0.35, 10, 6, COLORS.BORDER_TRANSLUCENT)
+
+    title = tr("ADJUSTED")
+    title_size = 32
+    while title_size > 20 and measure_text_cached(self._font_semi_bold, title, title_size).x > rect.width - 24:
+      title_size -= 2
+    title_width = measure_text_cached(self._font_semi_bold, title, title_size).x
+    title_color = SLA_ACTIVE_COLOR if long_override else rl.Color(0x80, 0xd8, 0xa6, 0xff)
+    rl.draw_text_ex(self._font_semi_bold, title, rl.Vector2(rect.x + (rect.width - title_width) / 2, rect.y + 24), title_size, 0,
+                    title_color)
+
+    value = str(round(adjusted))
+    value_width = measure_text_cached(self._font_bold, value, FONT_SIZES.set_speed).x
+    value_color = SLA_ACTIVE_COLOR if long_override else SLA_ADJUSTED_COLOR
+    rl.draw_text_ex(self._font_bold, value, rl.Vector2(rect.x + (rect.width - value_width) / 2, rect.y + 62), FONT_SIZES.set_speed, 0,
+                    value_color)
 
   def user_interacting(self) -> bool:
     # the road view skips its own tap action (the sidebar) while the steering-mode wheel or the MAX box is pressed
