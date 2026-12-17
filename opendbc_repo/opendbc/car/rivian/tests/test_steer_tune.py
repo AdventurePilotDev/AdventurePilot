@@ -176,3 +176,48 @@ class TestSteerTuneTorqueChannel:
     steps = np.diff([0] + sent)
     assert steps.max() <= tune.delta_up
     assert max(sent) == round(float(np.interp(speed, *tune.lookup)))
+
+
+class TestSteerTuneTorqueFilter:
+  """Extended tunes low-pass the requested torque at low and mid speed (the 2026 aggressive tune's filter); stock
+  passes it through untouched."""
+
+  def _chatter(self, tune, speed, hz=2.0, frames=600):
+    # a request swinging +-0.1 around 0.5 at a few Hz: the controller chatter seen on Aggressive at 11-16 m/s. (A
+    # frame-to-frame flip is no test: the rate limiter already flattens that.)
+    cp = _get_cp()
+    erc = ExternalController(cp, tune)
+    cs = _mock_cs(cp, v_ego=speed)
+    sent = []
+    for i in range(frames):
+      erc.update(cs, True, SimpleNamespace(torque=0.5 + 0.1 * np.sin(2 * np.pi * hz * i / 100), curvature=0.0))
+      sent.append(erc.torque_limited)
+    return np.ptp(sent[-200:])
+
+  def test_only_extended_tunes_filter(self):
+    assert ExternalController(_get_cp(), steer_tune.STOCK).torque_filter is None
+    assert ExternalController(_get_cp(), steer_tune.SteerTune(smoothing=True)).torque_filter is None
+    for preset in (1, 2):
+      assert ExternalController(_get_cp(), steer_tune.PRESETS[preset]).torque_filter is not None
+
+  @pytest.mark.parametrize("speed", [6.0, 9.0, 12.0, 15.0])
+  @pytest.mark.parametrize("hz", [2.0, 3.0])
+  def test_no_more_chatter_than_stock(self, speed, hz):
+    # the higher cap scales the swing up 14-20 % here; the filter has to win that back
+    assert self._chatter(steer_tune.PRESETS[2], speed, hz) <= self._chatter(steer_tune.STOCK, speed, hz)
+
+  def test_off_at_highway_speed(self):
+    # unfiltered from 20 m/s: the swing grows with the cap, nothing else
+    tune = steer_tune.PRESETS[2]
+    ratio = np.interp(25.0, *tune.lookup) / np.interp(25.0, *steer_tune.STOCK.lookup)
+    assert self._chatter(tune, 25.0) == pytest.approx(ratio * self._chatter(steer_tune.STOCK, 25.0), abs=2)
+
+  def test_reset_on_disengage(self):
+    cp = _get_cp()
+    erc = ExternalController(cp, steer_tune.PRESETS[2])
+    cs = _mock_cs(cp, v_ego=8.0)
+    for _ in range(200):
+      erc.update(cs, True, SimpleNamespace(torque=1.0, curvature=0.0))
+    assert erc.torque_filter.x > 0.9
+    erc.update(cs, False, SimpleNamespace(torque=0.0, curvature=0.0))
+    assert erc.torque_filter.x == 0.0

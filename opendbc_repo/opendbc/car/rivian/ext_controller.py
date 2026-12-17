@@ -10,7 +10,7 @@ from opendbc.car.lateral import (
   get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.torque_rt import TorqueRtLimiter
-from opendbc.car.rivian.steer_tune import STOCK as STEER_TUNE_STOCK, SteerTune
+from opendbc.car.rivian.steer_tune import STOCK as STEER_TUNE_STOCK, TORQUE_FILTER_RC, SteerTune
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -173,6 +173,8 @@ class ExternalController:
       STEER_DELTA_UP=tune.delta_up, STEER_DELTA_DOWN=tune.delta_down,
       STEER_DRIVER_ALLOWANCE=CCP.STEER_DRIVER_ALLOWANCE, STEER_DRIVER_MULTIPLIER=CCP.STEER_DRIVER_MULTIPLIER,
       STEER_DRIVER_FACTOR=CCP.STEER_DRIVER_FACTOR)
+    # extended tunes filter the requested torque at low speed (steer_tune.TORQUE_FILTER_RC); stock stays unfiltered
+    self.torque_filter = FirstOrderFilter(0.0, TORQUE_FILTER_RC[1][0], DT_CTRL) if tune.extended else None
     self.steer_ratio = CP.steerRatio
     self.wheelbase = CP.wheelbase
     # Two vehicle models, deliberately.
@@ -546,6 +548,8 @@ class ExternalController:
       self.frames_since_refusal = min(self.frames_since_refusal + 1, TOI_CLEAR_QUIET_FRAMES)
 
     if not (self.torque_active or self.torque_prearm):
+      if self.torque_filter is not None:
+        self.torque_filter.x = 0.0  # re-engage from neutral, no transient
       self.apply_torque_last = 0
       self.torque_cmd = 0
       self.torque_limited = 0
@@ -562,7 +566,11 @@ class ExternalController:
 
     v_ego = CS.out.vEgoRaw
     steer_max = round(float(np.interp(v_ego, *self.torque_limits.STEER_MAX_LOOKUP)))
-    new_torque = int(round(float(actuators.torque) * steer_max))
+    desired = float(actuators.torque)
+    if self.torque_filter is not None:
+      self.torque_filter.update_alpha(float(np.interp(v_ego, *TORQUE_FILTER_RC)))
+      desired = self.torque_filter.update(desired)
+    new_torque = int(round(desired * steer_max))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
                                                     CS.out.steeringTorque, self.torque_limits, steer_max)
 
