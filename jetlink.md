@@ -90,6 +90,8 @@ The small model always drives first. When the big model is ready, the comma tell
 
 ## Things to note
 
+- **If the big model never took over for you in December:** with the mid-December update (14 December), the big model could no longer load through Jetlink. Jetlink connected, but the comma stayed on the small model. The 17 December update fixes this.
+- **Blendful works while the big model drives** (from 17 December 2026). Before that, Blendful's lane-line nudge was silently skipped whenever the big model was driving.
 - **The small model is the safety net, not a guarantee.** When the link is lost, the car keeps steering on the small model, which may behave differently from the big one. Stay alert.
 - **ADB is switched off while Jetlink is using the USB-C port.** If you use ADB over USB for development, it turns off on its own while Jetlink holds the port.
 - **Parking.** When the comma powers down after a drive, it asks an always-on Jetson to power down as well, waiting up to about 30 seconds. A Jetson set up as **Always on** then wakes again when the car starts.
