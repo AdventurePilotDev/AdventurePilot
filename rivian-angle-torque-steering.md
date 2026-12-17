@@ -10,7 +10,7 @@
 - **A new wheel icon on the comma 3 / 3X,** drawn like the comma 4's: it turns with the steering wheel, glows green (angle) or blue (torque) while engaged, fades to white when you take over, and dims when disengaged.
 - **A more patient hand-back** from torque to angle steering when you let go of the wheel.
 - **The car steers with what it has learned about itself** (its steer ratio and stiffness), and responds a little sooner into a corner.
-- **A calm wheel at crawling speed:** stopping behind a car no longer leaves the wheel turned, and pulling away no longer swings it side to side.
+- **A calm wheel at crawling speed:** stopping behind a car no longer leaves the wheel turned, and pulling away no longer swings it side to side. Smoother from 17 December 2026: no wheel held off center through a stop, and a gradual hand-back when pulling away.
 
 ---- | :---- | :---- | :---- |
 | `stg-a` (angle harness) | `stg-a-src` | `17d87aea3`, `77a21378a`, `a29373622`, `aeca4d34a` | `v2026.08.11-59` |
@@ -177,7 +177,12 @@ Also from the mid-December 2026 update, on angle steering:
 
 - **The car steers using what it has learned about itself.** openpilot learns the truck's steer ratio and stiffness while you drive. Angle steering now uses those learned figures to work out the wheel angle, instead of fixed factory figures. Every safety limit still uses the fixed figures, so the limits have not changed.
 - **A little sooner into a corner.** The starting estimate of the steering delay is now 0.1 s. The car keeps learning the real delay as you drive, so this is mostly a better first guess.
-- **A calm wheel at crawling speed.** Below about 7 mph (11 km/h), while the model's planned path is straight, the car holds the steering where it was instead of following the model's small left-right wobble. Before this, stopping behind a car could leave the wheel turned 30 degrees or more, and pulling away could swing it side to side. A real turn from a stop still steers normally, because the planned path then bends.
+- **A calm wheel at crawling speed.** Below about 7 mph (11 km/h), while the model's planned path is straight, the car no longer follows the model's small left-right wobble. Before this, stopping behind a car could leave the wheel turned 30 degrees or more, and pulling away could swing it side to side. A real turn from a stop still steers normally, because the planned path then bends.
+  From 17 December 2026 this works more smoothly:
+  - **Slowing down through 7 mph,** the wheel settles on where it had been pointing over the last second or so, not on one moment of a wobble. (Before, it could lock about 5 degrees off center for a whole stop.)
+  - **While creeping,** it slowly follows the planned path itself, which is much steadier than the model's steering request.
+  - **At a standstill,** the wheel stays still.
+  - **Pulling away,** it hands back to the model gradually over about 2 seconds (half a second when turning from a stop), instead of in one step. (Before, the wheel could swing about 30 degrees in under a second at 7 to 10 mph.)
 
 ---
 
