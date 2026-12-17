@@ -26,33 +26,35 @@ def mph_label(mph: int) -> str:
 
 class ParamStepButton(BigButton):
   """An int param stepped through a list of values, one step per tap (wrapping). A value set elsewhere (the 3X list,
-  sunnylink) that is not in the list is shown as is; the next tap goes to the next larger listed value."""
+  sunnylink) that is not in the list is shown as is; the next tap goes to the next larger listed value.
+  Private names carry a _step_ prefix: BigButton and its subclasses already use _label (the text widget), _param and
+  _params, and overwriting _label crashed the comma 4 UI at boot."""
 
   def __init__(self, text: str, param: str, values: tuple[int, ...], default: int, label: Callable[[int], str],
                description: str, on_change: Callable[[], None] | None = None):
     super().__init__(text, "", description=description)
-    self._param, self._values, self._default, self._label = param, values, default, label
-    self._on_change = on_change
-    self._params = Params()
+    self._step_param, self._step_values, self._step_default, self._step_label = param, values, default, label
+    self._step_on_change = on_change
+    self._step_params = Params()
     self.refresh()
 
   def _current(self) -> int:
     try:
-      return int(self._params.get(self._param, return_default=True))
+      return int(self._step_params.get(self._step_param, return_default=True))
     except (TypeError, ValueError):
-      return self._default
+      return self._step_default
 
   def refresh(self):
-    self.set_value(self._label(self._current()))
+    self.set_value(self._step_label(self._current()))
 
   def _handle_mouse_release(self, mouse_pos):
     super()._handle_mouse_release(mouse_pos)
     cur = self._current()
-    nxt = next((v for v in self._values if v > cur), self._values[0])
-    self._params.put(self._param, nxt)
-    self.set_value(self._label(nxt))
-    if self._on_change:
-      self._on_change()
+    nxt = next((v for v in self._step_values if v > cur), self._step_values[0])
+    self._step_params.put(self._step_param, nxt)
+    self.set_value(self._step_label(nxt))
+    if self._step_on_change:
+      self._step_on_change()
 
 
 class DrivingLayoutMici(NavScroller):
