@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import math
 from collections import deque
 import numpy as np
@@ -9,6 +10,7 @@ from opendbc.car.lateral import (
   get_max_angle_delta_vm, get_max_angle_vm,
 )
 from opendbc.car.rivian.torque_rt import TorqueRtLimiter
+from opendbc.car.rivian.steer_tune import STOCK as STEER_TUNE_STOCK, SteerTune
 from opendbc.car.rivian.values import CarControllerParams as CCP, RivianFlags
 from opendbc.car.vehicle_model import VehicleModel
 
@@ -160,8 +162,17 @@ def get_safety_CP():
 
 
 class ExternalController:
-  def __init__(self, CP):
+  def __init__(self, CP, tune: SteerTune = STEER_TUNE_STOCK):
     self.CP = CP
+    # torque cap and rates for the torque channel: the steering tune (steer_tune.py), stock unless the driver picked
+    # one and the panda has the extended limits for this drive. Driver-override limits always stay stock. The angle
+    # limiters below keep CCP.
+    self.tune = tune
+    self.torque_limits = SimpleNamespace(
+      STEER_MAX=max(tune.lookup[1]), STEER_MAX_LOOKUP=tune.lookup,
+      STEER_DELTA_UP=tune.delta_up, STEER_DELTA_DOWN=tune.delta_down,
+      STEER_DRIVER_ALLOWANCE=CCP.STEER_DRIVER_ALLOWANCE, STEER_DRIVER_MULTIPLIER=CCP.STEER_DRIVER_MULTIPLIER,
+      STEER_DRIVER_FACTOR=CCP.STEER_DRIVER_FACTOR)
     self.steer_ratio = CP.steerRatio
     self.wheelbase = CP.wheelbase
     # Two vehicle models, deliberately.
@@ -355,7 +366,7 @@ class ExternalController:
       # decide whether to overlap (prearm) or switch immediately
       epas_holding = CS.eac_status == 2
       driver_took_over = self.hands_on and CS.out.steeringPressed
-      steer_max = round(float(np.interp(CS.out.vEgoRaw, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
+      steer_max = round(float(np.interp(CS.out.vEgoRaw, *self.torque_limits.STEER_MAX_LOOKUP)))
       hold_target = abs(int(round(float(actuators.torque) * steer_max)))
       if not epas_holding or driver_took_over or hold_target < TORQUE_PREARM_MIN_HOLD:
         # EPAS not holding (nothing to lose), driver already steering, or a near-straight wheel: switch now
@@ -550,10 +561,10 @@ class ExternalController:
       return
 
     v_ego = CS.out.vEgoRaw
-    steer_max = round(float(np.interp(v_ego, CCP.STEER_MAX_LOOKUP[0], CCP.STEER_MAX_LOOKUP[1])))
+    steer_max = round(float(np.interp(v_ego, *self.torque_limits.STEER_MAX_LOOKUP)))
     new_torque = int(round(float(actuators.torque) * steer_max))
     apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
-                                                    CS.out.steeringTorque, CCP, steer_max)
+                                                    CS.out.steeringTorque, self.torque_limits, steer_max)
 
     if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
       cap = int(round(steer_max * HIGH_ANGLE_CAP_FRAC))
