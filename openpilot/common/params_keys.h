@@ -320,6 +320,38 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SpeedLimitOffsetType", {PERSISTENT | BACKUP, INT, "0"}},
     {"SpeedLimitPolicy", {PERSISTENT | BACKUP, INT, "3"}},
     {"SpeedLimitValueOffset", {PERSISTENT | BACKUP, INT, "0"}},
+    {"SpeedLimitCustomKph20", {PERSISTENT | BACKUP, INT, "20"}},
+    {"SpeedLimitCustomKph30", {PERSISTENT | BACKUP, INT, "30"}},
+    {"SpeedLimitCustomKph40", {PERSISTENT | BACKUP, INT, "40"}},
+    {"SpeedLimitCustomKph50", {PERSISTENT | BACKUP, INT, "50"}},
+    {"SpeedLimitCustomKph60", {PERSISTENT | BACKUP, INT, "60"}},
+    {"SpeedLimitCustomKph70", {PERSISTENT | BACKUP, INT, "70"}},
+    {"SpeedLimitCustomKph80", {PERSISTENT | BACKUP, INT, "80"}},
+    {"SpeedLimitCustomKph90", {PERSISTENT | BACKUP, INT, "90"}},
+    {"SpeedLimitCustomKph100", {PERSISTENT | BACKUP, INT, "100"}},
+    {"SpeedLimitCustomKph110", {PERSISTENT | BACKUP, INT, "110"}},
+    {"SpeedLimitCustomKph120", {PERSISTENT | BACKUP, INT, "120"}},
+    {"SpeedLimitCustomKph130", {PERSISTENT | BACKUP, INT, "130"}},
+    {"SpeedLimitCustomKph140", {PERSISTENT | BACKUP, INT, "140"}},
+    {"SpeedLimitCustomKph150", {PERSISTENT | BACKUP, INT, "150"}},
+    {"SpeedLimitCustomMph10", {PERSISTENT | BACKUP, INT, "10"}},
+    {"SpeedLimitCustomMph15", {PERSISTENT | BACKUP, INT, "15"}},
+    {"SpeedLimitCustomMph20", {PERSISTENT | BACKUP, INT, "20"}},
+    {"SpeedLimitCustomMph25", {PERSISTENT | BACKUP, INT, "25"}},
+    {"SpeedLimitCustomMph30", {PERSISTENT | BACKUP, INT, "30"}},
+    {"SpeedLimitCustomMph35", {PERSISTENT | BACKUP, INT, "35"}},
+    {"SpeedLimitCustomMph40", {PERSISTENT | BACKUP, INT, "40"}},
+    {"SpeedLimitCustomMph45", {PERSISTENT | BACKUP, INT, "45"}},
+    {"SpeedLimitCustomMph50", {PERSISTENT | BACKUP, INT, "50"}},
+    {"SpeedLimitCustomMph55", {PERSISTENT | BACKUP, INT, "55"}},
+    {"SpeedLimitCustomMph60", {PERSISTENT | BACKUP, INT, "60"}},
+    {"SpeedLimitCustomMph65", {PERSISTENT | BACKUP, INT, "65"}},
+    {"SpeedLimitCustomMph70", {PERSISTENT | BACKUP, INT, "70"}},
+    {"SpeedLimitCustomMph75", {PERSISTENT | BACKUP, INT, "75"}},
+    {"SpeedLimitCustomMph80", {PERSISTENT | BACKUP, INT, "80"}},
+    {"SpeedLimitCustomMph85", {PERSISTENT | BACKUP, INT, "85"}},
+    {"SpeedLimitCustomMph90", {PERSISTENT | BACKUP, INT, "90"}},
+    {"SpeedLimitCustomMph95", {PERSISTENT | BACKUP, INT, "95"}},
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
@@ -343,6 +375,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Legacy (Chill) Speed Control
     {"LegacySpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // Model Speed Boost: percent the model cruises above the speed it picks (0, 5, 10, 15, 20)
+    {"ModelSpeedBoost", {PERSISTENT | BACKUP, INT, "0"}},
+    {"ModelSpeedBoostMinSpeed", {PERSISTENT | BACKUP, INT, "20"}},  // mph; no boost below
+    {"ModelSpeedBoostMaxSpeed", {PERSISTENT | BACKUP, INT, "80"}},  // mph; no boost above
 
     // Live-learning cruise speed correction
     {"SPLiveSpeedCorrectionEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
