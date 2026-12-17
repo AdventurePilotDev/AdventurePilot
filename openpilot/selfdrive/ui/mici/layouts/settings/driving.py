@@ -1,16 +1,16 @@
 from openpilot.cereal import log
 
 from openpilot.system.ui.widgets.scroller import NavScroller
-from collections.abc import Callable
 
 from openpilot.common.constants import CV
-from openpilot.common.params import Params
 from openpilot.selfdrive.controls.lib.speed_boost import PRESETS, MIN_SPEED_MPH_DEFAULT, MAX_SPEED_MPH_DEFAULT
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl, BigMultiParamToggle
+from openpilot.selfdrive.ui.mici.widgets.param_step_button import ParamStepButton
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.speed_limit import MODE_LABELS, SpeedLimitLayoutMici
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -22,39 +22,6 @@ def speed_boost_label(pct: int) -> str:
 def mph_label(mph: int) -> str:
   # stored in mph; shown in km/h when metric is on
   return f"{round(mph * CV.MPH_TO_KPH)} km/h" if ui_state.is_metric else f"{mph} mph"
-
-
-class ParamStepButton(BigButton):
-  """An int param stepped through a list of values, one step per tap (wrapping). A value set elsewhere (the 3X list,
-  sunnylink) that is not in the list is shown as is; the next tap goes to the next larger listed value.
-  Private names carry a _step_ prefix: BigButton and its subclasses already use _label (the text widget), _param and
-  _params, and overwriting _label crashed the comma 4 UI at boot."""
-
-  def __init__(self, text: str, param: str, values: tuple[int, ...], default: int, label: Callable[[int], str],
-               description: str, on_change: Callable[[], None] | None = None):
-    super().__init__(text, "", description=description)
-    self._step_param, self._step_values, self._step_default, self._step_label = param, values, default, label
-    self._step_on_change = on_change
-    self._step_params = Params()
-    self.refresh()
-
-  def _current(self) -> int:
-    try:
-      return int(self._step_params.get(self._step_param, return_default=True))
-    except (TypeError, ValueError):
-      return self._step_default
-
-  def refresh(self):
-    self.set_value(self._step_label(self._current()))
-
-  def _handle_mouse_release(self, mouse_pos):
-    super()._handle_mouse_release(mouse_pos)
-    cur = self._current()
-    nxt = next((v for v in self._step_values if v > cur), self._step_values[0])
-    self._step_params.put(self._step_param, nxt)
-    self.set_value(self._step_label(nxt))
-    if self._step_on_change:
-      self._step_on_change()
 
 
 class DrivingLayoutMici(NavScroller):
@@ -87,6 +54,10 @@ class DrivingLayoutMici(NavScroller):
     self._speed_boost_max = ParamStepButton("boost max speed", "ModelSpeedBoostMaxSpeed", (40, 50, 55, 60, 65, 70, 75, 80, 85, 90, 100),
                                             MAX_SPEED_MPH_DEFAULT, mph_label,
                                             description="No speed boost above this speed. Default 80 mph (129 km/h).\nTap to step.")
+    self._speed_limit_panel = SpeedLimitLayoutMici(on_mode_change=self._refresh_speed_limit_button)
+    self._speed_limit_btn = BigButton("speed limit", "", description="Speed limit display, warning and Assist,\nwhere the limit comes from, and the offset.")
+    self._speed_limit_btn.set_click_callback(lambda: gui_app.push_widget(self._speed_limit_panel))
+    self._refresh_speed_limit_button()
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -105,6 +76,7 @@ class DrivingLayoutMici(NavScroller):
       self._speed_boost,
       self._speed_boost_min,
       self._speed_boost_max,
+      self._speed_limit_btn,
       always_on_dm_toggle,
       ldw_toggle,
       green_light_chime,
@@ -159,10 +131,15 @@ class DrivingLayoutMici(NavScroller):
     self._update_speed_boost_visibility()
     for w in (self._speed_boost, self._speed_boost_min, self._speed_boost_max):
       w.refresh()
+    self._refresh_speed_limit_button()
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+
+  def _refresh_speed_limit_button(self):
+    mode = ui_state.params.get("SpeedLimitMode", return_default=True)
+    self._speed_limit_btn.set_value(MODE_LABELS.get(mode, str(mode)))
 
   def _update_speed_boost_visibility(self, legacy: bool | None = None):
     # the boost acts on the model's speed: only while the model controls it (openpilot long, legacy speed control off).

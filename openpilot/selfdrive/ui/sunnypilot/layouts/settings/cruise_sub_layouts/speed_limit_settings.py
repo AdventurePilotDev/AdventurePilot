@@ -9,6 +9,7 @@ from enum import IntEnum
 
 import raylib_nb as rl
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_custom_offsets import SpeedLimitCustomOffsetsLayout
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_availability import enforce_speed_limit_assist_availability
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_policy import SpeedLimitPolicyLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
@@ -145,26 +146,8 @@ class SpeedLimitSettingsLayout(Widget):
   def _update_state(self):
     super()._update_state()
 
-    speed_limit_mode_param = ui_state.params.get("SpeedLimitMode", return_default=True)
-    if ui_state.CP is not None and ui_state.CP_SP is not None:
-      brand = ui_state.CP.brand
-      has_long = ui_state.has_longitudinal_control
-      has_icbm = ui_state.has_icbm
-
-      """
-          Speed Limit Assist is available when:
-          - has_long or has_icbm, and
-          - is not a release branch or not a disallowed brand
-          (Rivian is allowed with openpilot longitudinal: Assist runs in cap mode there, issue #23)
-      """
-      sla_disallow_in_release = brand == "tesla" and ui_state.is_sp_release
-      sla_available = (has_long or has_icbm) and not sla_disallow_in_release
-
-      if not sla_available and speed_limit_mode_param == int(SpeedLimitMode.assist):
-        ui_state.params.put("SpeedLimitMode", int(SpeedLimitMode.warning))
-
-    else:
-      sla_available = False
+    # Rivian is allowed with openpilot longitudinal: Assist runs in cap mode there (issue #23)
+    sla_available = enforce_speed_limit_assist_availability()
 
     if not sla_available:
       self._speed_limit_mode.action_item.set_enabled_buttons({
