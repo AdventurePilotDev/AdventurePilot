@@ -10,7 +10,7 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
@@ -18,6 +18,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist 
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
@@ -43,6 +44,11 @@ class LongitudinalPlannerSP:
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
+    # Rivian without the longitudinal kit (comma harness): there are no wheel buttons, so the stalk can only set the
+    # speed you are already doing. There the speed limit + offset is the cruising speed whenever Speed Limit Assist
+    # has one, and the stalk speed is the fallback when it has none (issue #23).
+    self.limit_sets_speed = (CP.brand == "rivian" and CP.openpilotLongitudinalControl and
+                             not (CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE))
 
     self.output_v_target = 0.
     self.output_a_target = 0.
@@ -105,6 +111,11 @@ class LongitudinalPlannerSP:
       LongitudinalPlanSource.curveSpeed: (curve_v, curve_a),
     }
 
+    if self._limit_replaces_set_speed():
+      # Lift the set speed to the 90 mph ceiling it had before the stalk could set it, so the limit + offset decides,
+      # above or below the stalk speed. Leads, curves and Smart Cruise Control still cap as usual.
+      targets[LongitudinalPlanSource.cruise] = (V_CRUISE_MAX * CV.KPH_TO_MS, a_ego)
+
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
 
@@ -133,6 +144,11 @@ class LongitudinalPlannerSP:
     self.mpc.v_cruise_for_stop_gate = self.output_v_target
 
     return self.output_v_target, self.output_a_target
+
+  def _limit_replaces_set_speed(self) -> bool:
+    # Assist's target is unset with no limit (after its 5 km hold) and while the driver has stepped it aside by
+    # changing the set speed; the stalk speed applies then.
+    return self.limit_sets_speed and self.sla.output_v_target < V_CRUISE_UNSET
 
   def _update_curve_speed(self) -> None:
     # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset

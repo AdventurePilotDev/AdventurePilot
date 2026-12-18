@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 
+from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
@@ -147,12 +148,17 @@ class HudRendererSP(HudRenderer):
 
   def _draw_adjusted_speed(self, set_speed_rect: rl.Rectangle, long_override: bool) -> None:
     """Under MAX: the speed Speed Limit Assist is holding the vehicle to, when that is below the set speed (issue #23).
-    Hidden otherwise, so it only appears while Assist is actually lowering the speed."""
+    Hidden otherwise, so it only appears while Assist is actually lowering the speed. On a Rivian without the
+    longitudinal kit the limit can also take the truck above MAX (the stalk speed); it shows then too, while Assist
+    is the target the planner is following."""
     assist = ui_state.sm['longitudinalPlanSP'].speedLimit.assist
     if not (self.is_cruise_set and assist.active):
       return
     adjusted = assist.vTarget * self.speed_conv
-    if not (0. < adjusted < self.set_speed - 0.5):
+    below = 0. < adjusted < self.set_speed - 0.5
+    above = (adjusted > self.set_speed + 0.5 and
+             ui_state.sm['longitudinalPlanSP'].longitudinalPlanSource == custom.LongitudinalPlanSP.LongitudinalPlanSource.speedLimitAssist)
+    if not (below or above):
       return
 
     rect = rl.Rectangle(set_speed_rect.x, set_speed_rect.y + set_speed_rect.height + ADJUSTED_BOX_GAP,
