@@ -53,7 +53,7 @@ class CarStateExt:
     # Without the kit: the driver's own top speed (Maximum Cruise Speed setting), 0 = none.
     self.max_set_speed = MAX_SET_SPEED
     if not (CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE):
-      self.max_set_speed = max_cruise_speed(params.get("RivianMaxCruiseSpeed", return_default=True))
+      self.max_set_speed = max_cruise_speed(params.get("RivianMaxCruiseSpeed", return_default=True), params.get_bool("IsMetric"))
 
     # What the driver actually sees on the speedometer, mirrored from speed_renderer.py, so the set
     # speed can be snapped to that number rather than to the dash cluster's own.
