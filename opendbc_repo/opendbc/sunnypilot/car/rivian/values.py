@@ -6,6 +6,19 @@ See the LICENSE.md file in the root directory for more details.
 """
 from enum import IntFlag
 
+from opendbc.car.common.conversions import Conversions as CV
+
+# openpilot-longitudinal set speed range on a Rivian
+MAX_SET_SPEED = 85 * CV.MPH_TO_MS
+MIN_SET_SPEED = 20 * CV.MPH_TO_MS
+
+
+def max_cruise_speed(setting_mph: int | None) -> float:
+  """The Maximum Cruise Speed setting (mph, 0 = off) in m/s, kept within the stalk's own 20 to 85 mph."""
+  if not setting_mph or setting_mph <= 0:
+    return MAX_SET_SPEED
+  return max(MIN_SET_SPEED, min(setting_mph * CV.MPH_TO_MS, MAX_SET_SPEED))
+
 
 class RivianFlagsSP(IntFlag):
   LONGITUDINAL_HARNESS_UPGRADE = 1

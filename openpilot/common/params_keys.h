@@ -356,6 +356,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianCruiseButtonOffset", {PERSISTENT | BACKUP, INT, "0"}},
+    {"RivianMaxCruiseSpeed", {PERSISTENT | BACKUP, INT, "0"}},  // mph, 0=off; Rivians without the longitudinal kit
     {"RivianEnhancedMads", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianEnableAngleSteering",       {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RivianAngleSteerMinSpeed",        {PERSISTENT | BACKUP, INT,  "0"}},

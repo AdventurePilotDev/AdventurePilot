@@ -22,10 +22,11 @@ def _source(v=UNSET, a=0.):
   return SimpleNamespace(output_v_target=v, output_a_target=a)
 
 
-def _planner(limit_sets_speed: bool, sla_v: float, curve_v: float = UNSET):
+def _planner(limit_sets_speed: bool, sla_v: float, curve_v: float = UNSET, max_mph: float = 0):
   planner = object.__new__(LongitudinalPlannerSP)
   planner.cruise_speed_offset_ms = 0.
   planner.limit_sets_speed = limit_sets_speed
+  planner.max_cruise_speed = max_mph * MPH if max_mph else V_CRUISE_MAX * CV.KPH_TO_MS
   planner.mpc = SimpleNamespace(v_cruise_for_stop_gate=0.)
   governor = _source()
   governor.throttle_scale = lambda: 1.
@@ -77,6 +78,25 @@ class TestCommaHarness:
     assert _target(planner, 30 * MPH) == pytest.approx(V_CRUISE_MAX * CV.KPH_TO_MS)
 
 
+class TestMaximumCruiseSpeed:
+  # towing: Maximum Cruise Speed 65, limit 70 + offset 10
+  def test_limit_above_the_maximum_is_held_to_it(self):
+    planner = _planner(True, sla_v=80 * MPH, max_mph=65)
+    assert _target(planner, 30 * MPH) == pytest.approx(65 * MPH)
+    # Assist stays the source and reports the speed it holds, so the ADJUSTED box shows 65, not 80
+    assert planner.source == Source.speedLimitAssist
+    assert planner.sla.output_v_target == pytest.approx(65 * MPH)
+
+  def test_limit_below_the_maximum_still_slows(self):
+    planner = _planner(True, sla_v=45 * MPH, max_mph=65)
+    assert _target(planner, 60 * MPH) == pytest.approx(45 * MPH)
+
+  def test_no_limit_uses_the_stalk_speed(self):
+    # the car side already holds the stalk speed at or under the maximum
+    planner = _planner(True, sla_v=UNSET, max_mph=65)
+    assert _target(planner, 60 * MPH) == pytest.approx(60 * MPH)
+
+
 class TestWithTheKit:
   def test_limit_above_the_set_speed_does_not_raise_it(self):
     planner = _planner(False, sla_v=75 * MPH)
@@ -86,3 +106,7 @@ class TestWithTheKit:
   def test_limit_below_the_set_speed_lowers_it(self):
     planner = _planner(False, sla_v=45 * MPH)
     assert _target(planner, 60 * MPH) == pytest.approx(45 * MPH)
+
+  def test_maximum_cruise_speed_does_not_apply(self):
+    planner = _planner(False, sla_v=75 * MPH, max_mph=65)
+    assert _target(planner, 80 * MPH) == pytest.approx(75 * MPH)
