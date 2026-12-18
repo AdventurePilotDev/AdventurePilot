@@ -60,7 +60,7 @@ class CarInterface(CarInterfaceBase):
     # Upstream (opendbc #3805): Gen 1 trucks can run alpha longitudinal on the stock comma harness, no kit needed.
     # Still opt-in (AlphaLongitudinalEnabled, a development-only toggle) and the panda only accepts 0x160 on
     # ALLOW_DEBUG builds. GEN2 is untested upstream, so it still needs the longitudinal harness (_get_params_sp).
-    # Without the kit the cruise stalk still sets the speed (carstate_ext.update_set_speed); only the wheel buttons need it.
+    # Without the kit there is no set-speed source: cruiseState.speed stays at V_CRUISE_MAX (see carstate).
     ret.alphaLongitudinalAvailable = docs or not (ret.flags & RivianFlags.GEN2)
     if alpha_long and ret.alphaLongitudinalAvailable:
       ret.openpilotLongitudinalControl = True
