@@ -28,13 +28,11 @@ sections:
   - key: RivianAngleSteerMinSpeed
     widget: option
     title: 'Rivian: Always-Torque Below Speed'
-    description: Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. This is true vehicle speed; the dash may read about 1 mph/1.6 km/h higher. Steering returns to angle mode only once about 3 mph/5 km/h above this speed.
+    description: Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. This is true vehicle speed; the dash may read about 1 mph/1.6 km/h higher. Steering returns to angle mode only once about 3 mph/5 km/h above this speed. The value is in mph, also with a metric display (the comma 3X settings page shows it in km/h).
     min: 0
     max: 40
     step: 1
-    unit:
-      metric: km/h
-      imperial: mph
+    unit: mph
     needs_onroad_cycle: true
     enablement:
     - $ref: '#/macros/offroad'

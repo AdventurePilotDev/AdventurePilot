@@ -7,7 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 from enum import IntEnum
 
 from openpilot.common.constants import CV
-from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, max_cruise_speed
 
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -47,8 +47,9 @@ def _rivian_button_offset_label(v: int) -> str:
 def _rivian_max_speed_label(v: int) -> str:
   if v <= 0:
     return tr("Off")
-  mph = max(20, min(85, v))
-  return f"{round(mph * CV.MPH_TO_KPH)} km/h" if ui_state.is_metric else f"{mph} mph"
+  # the speed actually used: the setting is in the units shown, kept within 20 to 85 mph
+  ms = max_cruise_speed(v, ui_state.is_metric)
+  return f"{round(ms * CV.MS_TO_KPH)} km/h" if ui_state.is_metric else f"{round(ms * CV.MS_TO_MPH)} mph"
 
 
 def _cruise_speed_offset_label(v: int) -> str:
@@ -237,11 +238,11 @@ class CruiseLayout(Widget):
       description=tr("For Rivians without the longitudinal kit. The truck never cruises above this speed, " +
                      "whatever the speed limit, your offset or the stalk asks for: useful when towing. " +
                      "Engaging above it brings the truck down to it. Speed Limit Assist still slows for lower limits. " +
-                     "Off changes nothing. Value is in mph; shown in km/h when metric is active. " +
+                     "Off changes nothing. The number is in km/h or mph, whichever the device shows, so check it after switching units. " +
                      "Takes effect after changing from OffRoad to OnRoad."),
       param="RivianMaxCruiseSpeed",
       min_value=0,
-      max_value=85,
+      max_value=140,
       value_change_step=5,
       label_callback=_rivian_max_speed_label,
       inline=True)

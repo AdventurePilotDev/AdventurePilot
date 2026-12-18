@@ -76,9 +76,9 @@ class LongitudinalPlannerSP:
       self._spd_ewa = float(raw_spd)
       self._gps_service = get_gps_location_service(_params)
       self._params = _params
-      max_mph = _params.get("RivianMaxCruiseSpeed", return_default=True)
-      if self.limit_sets_speed and max_mph and max_mph > 0:  # off leaves the usual ceiling
-        self.max_cruise_speed = max_cruise_speed(max_mph)
+      max_setting = _params.get("RivianMaxCruiseSpeed", return_default=True)
+      if self.limit_sets_speed and max_setting and max_setting > 0:  # off leaves the usual ceiling
+        self.max_cruise_speed = max_cruise_speed(max_setting, _params.get_bool("IsMetric"))
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     # Aim at the set speed as GPS measures it, not as the wheels report it.
