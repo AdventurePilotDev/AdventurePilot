@@ -36,6 +36,22 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: RivianMaxCruiseSpeed
+    widget: option
+    title: 'Rivian: Maximum Cruise Speed'
+    description: >-
+      For Rivians without the longitudinal kit. The truck never cruises above this speed, whatever
+      the speed limit, your offset or the stalk asks for: useful when towing. Engaging above it brings
+      the truck down to it. Speed Limit Assist still slows for lower limits. 0 = off (changes nothing).
+      Value is in mph (20 to 85). Takes effect after changing from OffRoad to OnRoad.
+    min: 0
+    max: 85
+    step: 5
+    unit: mph
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
+    - {type: capability, field: brand, equals: rivian}
   - key: RivianOfftrackCompensationEnabled
     widget: toggle
     title: Rear-Axle Off-Tracking Compensation

@@ -11,7 +11,7 @@ import pytest
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt, MAX_SET_SPEED
-from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
+from opendbc.sunnypilot.car.rivian.values import MIN_SET_SPEED, RivianFlagsSP, max_cruise_speed
 
 IDLE, DOWN_1, DOWN_2 = 0, 3, 4
 
@@ -50,6 +50,7 @@ def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, k
   cs._frames_since_acc_on = 0
   cs._increase_long_pressed = cs._decrease_long_pressed = False
   cs.cruise_button_offset = params.pop("button_offset", 0)
+  cs.max_set_speed = MAX_SET_SPEED if kit else max_cruise_speed(params.pop("max_mph", 0))  # as __init__ does
   cs._params = FakeParams(TrueVEgoUI=true_speed, SPLiveSpeedCorrectionEnabled=live_correction,
                           SPCruiseSpeedOffset=offset_kph, **params)
   cs._speed_pref_counter = 0
@@ -225,6 +226,33 @@ class TestCommaHarness:
     cs = _make(kit=False)
     ret = _frame(cs, v_ego=45.0, v_cluster=46.0, cruise=False)
     assert ret.cruiseState.speed == pytest.approx(MAX_SET_SPEED)
+
+  def test_maximum_speed_caps_engaging(self):
+    # towing at 65: engaging at 70 brings the truck down to 65
+    cs = _make(kit=False, max_mph=65)
+    _frame(cs, v_ego=31.0, v_cluster=31.3, cruise=False)
+    ret = _frame(cs, v_ego=31.0, v_cluster=31.3)
+    assert ret.cruiseState.speed == pytest.approx(65 * CV.MPH_TO_MS)
+
+  def test_maximum_speed_caps_a_tap(self):
+    cs = _make(kit=False, max_mph=65)
+    _frame(cs, v_ego=25.0, v_cluster=25.5, cruise=False)
+    _frame(cs, v_ego=25.0, v_cluster=25.5)
+    _stalk_down(cs, v_ego=31.0, v_cluster=31.3)
+    assert cs.set_speed == pytest.approx(65 * CV.MPH_TO_MS)
+
+  def test_below_the_maximum_speed_nothing_changes(self):
+    cs = _make(kit=False, max_mph=65)
+    _frame(cs, v_ego=25.0, v_cluster=25.5, cruise=False)
+    ret = _frame(cs, v_ego=25.0, v_cluster=25.5)
+    assert ret.cruiseState.speed == pytest.approx(25.5)
+
+  def test_maximum_speed_setting_range(self):
+    assert max_cruise_speed(0) == pytest.approx(MAX_SET_SPEED)  # off
+    assert max_cruise_speed(None) == pytest.approx(MAX_SET_SPEED)
+    assert max_cruise_speed(65) == pytest.approx(65 * CV.MPH_TO_MS)
+    assert max_cruise_speed(5) == pytest.approx(MIN_SET_SPEED)
+    assert max_cruise_speed(120) == pytest.approx(MAX_SET_SPEED)
 
   def test_resume_restores_the_last_speed(self):
     cs = _make(kit=False, resume=True)
