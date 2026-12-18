@@ -1,7 +1,8 @@
 # Auto-bench: when Build Prebuilt (ARM) publishes upcoming/<x>-pre, the 3X benches it in all three harness lanes and
-# posts bench/angle, bench/stock and bench/long (plus informational bench/stock-alpha on torque branches) on the
-# source commit. Lives at .github/workflows/bench.yaml on dev-src (workflow_run always runs the default branch's copy,
-# so a pushed branch can't change what runs on the 3X). Design: AdventurePilot-Dev:bench docs/auto_bench.md.
+# posts bench/angle, bench/stock and bench/long on the source commit, plus two informational ones: bench/stock-alpha
+# on torque branches, and bench/jetlink (a lane of its own, run last: the angle recording replayed with Jetlink on
+# USB and no host attached). Lives at .github/workflows/bench.yaml on dev-src (workflow_run always runs the default
+# branch's copy, so a pushed branch can't change what runs on the 3X). Design: AdventurePilot-Dev:bench docs/auto_bench.md.
 name: Bench (3X)
 
 on:
@@ -45,7 +46,7 @@ jobs:
           set -eu
           case "$BR" in upcoming/*) ;; *) echo "not an upcoming branch: $BR"; exit 1;; esac
           echo "$SHA" | grep -qE '^[0-9a-f]{40}$' || { echo "bad sha: $SHA"; exit 1; }
-          ctx="angle stock long"; case "$BR" in *-a) ;; *) ctx="$ctx stock-alpha";; esac
+          ctx="angle stock long"; case "$BR" in *-a) ;; *) ctx="$ctx stock-alpha";; esac; ctx="$ctx jetlink"
           echo "CONTEXTS=$ctx" >> "$GITHUB_ENV"
           for c in $ctx; do
             curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \

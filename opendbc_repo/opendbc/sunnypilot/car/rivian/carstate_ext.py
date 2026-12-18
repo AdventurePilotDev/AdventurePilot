@@ -13,12 +13,9 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.rivian.values import DBC
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.sunnypilot.car.rivian.acc_fault_recorder import AccFaultRecorder
-from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
+from opendbc.sunnypilot.car.rivian.values import MAX_SET_SPEED, MIN_SET_SPEED, RivianFlagsSP, max_cruise_speed
 
 ButtonType = structs.CarState.ButtonEvent.Type
-
-MAX_SET_SPEED = 85 * CV.MPH_TO_MS
-MIN_SET_SPEED = 20 * CV.MPH_TO_MS
 
 
 class CarStateExt:
@@ -53,6 +50,10 @@ class CarStateExt:
     self._decrease_long_pressed: bool = False
     # Shifts the grid a long press snaps to, so it can land on the numbers the driver actually wants.
     self.cruise_button_offset = max(0, min(6, params.get("RivianCruiseButtonOffset", return_default=True)))
+    # Without the kit: the driver's own top speed (Maximum Cruise Speed setting), 0 = none.
+    self.max_set_speed = MAX_SET_SPEED
+    if not (CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE):
+      self.max_set_speed = max_cruise_speed(params.get("RivianMaxCruiseSpeed", return_default=True), params.get_bool("IsMetric"))
 
     # What the driver actually sees on the speedometer, mirrored from speed_renderer.py, so the set
     # speed can be snapped to that number rather than to the dash cluster's own.
@@ -115,130 +116,147 @@ class CarStateExt:
     self.vdm_user_adas_request = vdm
     return button_events
 
-  def update_longitudinal_upgrade(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> list:
-    cp_park = can_parsers[Bus.alt]
-    cp_adas = can_parsers[Bus.adas]
-    cp = can_parsers[Bus.pt]
+  def update_set_speed(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> list:
+    """openpilot longitudinal set speed. The cruise stalk is on the powertrain bus, so it sets the speed on every
+    harness; the wheel +/- buttons, the distance scroll wheel and the blind-spot signals are on the longitudinal
+    kit's extra bus and only exist with the kit. Without this, a comma-harness truck had no set speed at all and
+    cruised toward the 90 mph maximum whenever nothing else (a lead, a curve, Speed Limit Assist) held it back."""
     button_events = []
-
-    prev_increase_button = self.increase_button
-    prev_decrease_button = self.decrease_button
+    has_kit = bool(self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE)
 
     if self.CP.openpilotLongitudinalControl:
-      # distance scroll wheel
-      right_scroll = cp_park.vl["WheelButtons_Fwd"]["RightButton_Scroll"]
-      if right_scroll != 255:
-        if self.distance_button != right_scroll:
-          button_events.append(structs.CarState.ButtonEvent(pressed=False, type=ButtonType.gapAdjustCruise))
-        self.distance_button = right_scroll
-
-      # button logic for set-speed
-      self.increase_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_RightClick"] == 2
-      self.decrease_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_LeftClick"] == 2
-
       # pick up a display preference changed while parked without needing a new drive
       self._speed_pref_counter += 1
       if self._speed_pref_counter >= 100:  # ~1 s at the 100 Hz car loop
         self._speed_pref_counter = 0
         self._refresh_speed_prefs()
 
-      self.increase_counter = self.increase_counter + 1 if self.increase_button else 0
-      self.decrease_counter = self.decrease_counter + 1 if self.decrease_button else 0
+      if has_kit:
+        button_events.extend(self._update_wheel_buttons(can_parsers))
+      self._update_stalk_set_speed(ret, can_parsers[Bus.pt])
 
-      metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0
-      conversion = CV.KPH_TO_MS if metric else CV.MPH_TO_MS
-      long_press_step = 10.0 if metric else 5.0
-      set_speed_converted = self.set_speed * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)
-
-      offset = self.cruise_button_offset
-      if self.increase_button:
-        if self.increase_counter % 66 == 0:
-          self._increase_long_pressed = True
-          self.set_speed = (int(math.ceil((set_speed_converted + 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
-      elif prev_increase_button:
-        # trailing edge: a press that never became a long press is the single-step press
-        if not self._increase_long_pressed:
-          self.set_speed += conversion
-        self._increase_long_pressed = False
-
-      if self.decrease_button:
-        if self.decrease_counter % 66 == 0:
-          self._decrease_long_pressed = True
-          self.set_speed = (int(math.floor((set_speed_converted - 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
-      elif prev_decrease_button:
-        if not self._decrease_long_pressed:
-          self.set_speed -= conversion
-        self._decrease_long_pressed = False
-
-      # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2
-      vdm_request = int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"])
-      stalk_down2 = vdm_request == 4
-      stalk_down = vdm_request in (3, 4)
-
-      # Save set speed on ACC deactivation (before vEgoCluster reset so value is intact)
-      if self._resume_enabled:
-        if self._prev_cruise_enabled and not ret.cruiseState.enabled:
-          self.last_active_set_speed = self.set_speed
-          self._resume_eligible = False
-          self._resume_acc_counter = 0
-
-      # Arm resume only on ACC rising edge while DOWN_2 is held
-      if self._resume_enabled:
-        if not self._prev_cruise_enabled and ret.cruiseState.enabled and stalk_down2:
-          self._resume_eligible = True
-        # Also arm on DOWN_2 rising edge within ~100ms of ACC activation: handles the case
-        # where the stalk transitions through DOWN_1 before reaching DOWN_2 (~40-50ms delay
-        # observed in logs), so ACC activates while the stalk is still in DOWN_1 detent.
-        elif (ret.cruiseState.enabled and not self._prev_stalk_down2 and stalk_down2
-              and not self._resume_eligible and self._frames_since_acc_on < 10):
-          self._resume_eligible = True
-        # Also arm on first DOWN_2 press while ACC is on and speed is below minimum: handles
-        # stop-and-go where ACC has been engaged continuously (frames_since_acc_on > 10) and
-        # the driver presses DOWN_2 to resume to a previously set higher speed.
-        elif (ret.cruiseState.enabled and not self._prev_stalk_down2 and stalk_down2
-              and ret.vEgoCluster < MIN_SET_SPEED and not self._resume_eligible):
-          self._resume_eligible = True
-
-      if not ret.cruiseState.enabled:
-        self.set_speed = self._display_reference_speed(ret)
-
-      if stalk_down and not self._prev_stalk_down and not self._resume_eligible:
-        # Mimic Rivian ACC: tapping stalk down snaps set speed to current speed (never decreases)
-        self.set_speed = max(self.set_speed, self._display_reference_speed(ret))
-
-      self._prev_cruise_enabled = ret.cruiseState.enabled
-      self._prev_stalk_down2 = stalk_down2
-      self._prev_stalk_down = stalk_down
-      self._frames_since_acc_on = (self._frames_since_acc_on + 1) if ret.cruiseState.enabled else 0
-
-      # Resume: count consecutive frames where ACC is on and DOWN_2 is held after arming
-      if self._resume_enabled and self._resume_eligible and ret.cruiseState.enabled and stalk_down2:
-        self._resume_acc_counter += 1
-      else:
-        self._resume_acc_counter = 0
-
-      if self._resume_acc_counter == 50 and self.last_active_set_speed is not None:
-        self.set_speed = self.last_active_set_speed
-        # Forget the remembered speed so a later DOWN_2 hold in the same ACC session cannot
-        # re-resume to a stale value; only a fresh ACC deactivation re-stashes a set speed.
-        self.last_active_set_speed = None
-        self._resume_eligible = False
-        self._resume_acc_counter = 0
-
-      self.set_speed = max(MIN_SET_SPEED, min(self.set_speed, MAX_SET_SPEED))
+      self.set_speed = max(MIN_SET_SPEED, min(self.set_speed, self.max_set_speed))
       ret.cruiseState.speed = self.set_speed
 
-    if self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
+    if has_kit:
+      cp_park = can_parsers[Bus.alt]
       ret.leftBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Left"] != 0
       ret.rightBlindspot = cp_park.vl["BSM_BlindSpotIndicator_Fwd"]["BSM_BlindSpotIndicator_Right"] != 0
 
     return button_events
 
+  def _update_wheel_buttons(self, can_parsers: dict[StrEnum, CANParser]) -> list:
+    # Longitudinal kit only: the steering-wheel speed buttons and distance scroll wheel (alt bus).
+    cp_park = can_parsers[Bus.alt]
+    cp_adas = can_parsers[Bus.adas]
+    button_events = []
+
+    prev_increase_button = self.increase_button
+    prev_decrease_button = self.decrease_button
+
+    # distance scroll wheel
+    right_scroll = cp_park.vl["WheelButtons_Fwd"]["RightButton_Scroll"]
+    if right_scroll != 255:
+      if self.distance_button != right_scroll:
+        button_events.append(structs.CarState.ButtonEvent(pressed=False, type=ButtonType.gapAdjustCruise))
+      self.distance_button = right_scroll
+
+    # button logic for set-speed
+    self.increase_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_RightClick"] == 2
+    self.decrease_button = cp_park.vl["WheelButtons_Fwd"]["RightButton_LeftClick"] == 2
+
+    self.increase_counter = self.increase_counter + 1 if self.increase_button else 0
+    self.decrease_counter = self.decrease_counter + 1 if self.decrease_button else 0
+
+    metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0
+    conversion = CV.KPH_TO_MS if metric else CV.MPH_TO_MS
+    long_press_step = 10.0 if metric else 5.0
+    set_speed_converted = self.set_speed * (CV.MS_TO_KPH if metric else CV.MS_TO_MPH)
+
+    offset = self.cruise_button_offset
+    if self.increase_button:
+      if self.increase_counter % 66 == 0:
+        self._increase_long_pressed = True
+        self.set_speed = (int(math.ceil((set_speed_converted + 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
+    elif prev_increase_button:
+      # trailing edge: a press that never became a long press is the single-step press
+      if not self._increase_long_pressed:
+        self.set_speed += conversion
+      self._increase_long_pressed = False
+
+    if self.decrease_button:
+      if self.decrease_counter % 66 == 0:
+        self._decrease_long_pressed = True
+        self.set_speed = (int(math.floor((set_speed_converted - 1 - offset) / long_press_step)) * long_press_step + offset) * conversion
+    elif prev_decrease_button:
+      if not self._decrease_long_pressed:
+        self.set_speed -= conversion
+      self._decrease_long_pressed = False
+
+    return button_events
+
+  def _update_stalk_set_speed(self, ret: structs.CarState, cp: CANParser) -> None:
+    # Every harness: engaging sets the current speed, a stalk-down tap raises it to the current speed, Resume
+    # restores the last one.
+    # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2
+    vdm_request = int(cp.vl["VDM_AdasSts"]["VDM_UserAdasRequest"])
+    stalk_down2 = vdm_request == 4
+    stalk_down = vdm_request in (3, 4)
+
+    # Save set speed on ACC deactivation (before vEgoCluster reset so value is intact)
+    if self._resume_enabled:
+      if self._prev_cruise_enabled and not ret.cruiseState.enabled:
+        self.last_active_set_speed = self.set_speed
+        self._resume_eligible = False
+        self._resume_acc_counter = 0
+
+    # Arm resume only on ACC rising edge while DOWN_2 is held
+    if self._resume_enabled:
+      if not self._prev_cruise_enabled and ret.cruiseState.enabled and stalk_down2:
+        self._resume_eligible = True
+      # Also arm on DOWN_2 rising edge within ~100ms of ACC activation: handles the case
+      # where the stalk transitions through DOWN_1 before reaching DOWN_2 (~40-50ms delay
+      # observed in logs), so ACC activates while the stalk is still in DOWN_1 detent.
+      elif (ret.cruiseState.enabled and not self._prev_stalk_down2 and stalk_down2
+            and not self._resume_eligible and self._frames_since_acc_on < 10):
+        self._resume_eligible = True
+      # Also arm on first DOWN_2 press while ACC is on and speed is below minimum: handles
+      # stop-and-go where ACC has been engaged continuously (frames_since_acc_on > 10) and
+      # the driver presses DOWN_2 to resume to a previously set higher speed.
+      elif (ret.cruiseState.enabled and not self._prev_stalk_down2 and stalk_down2
+            and ret.vEgoCluster < MIN_SET_SPEED and not self._resume_eligible):
+        self._resume_eligible = True
+
+    if not ret.cruiseState.enabled:
+      self.set_speed = self._display_reference_speed(ret)
+
+    if stalk_down and not self._prev_stalk_down and not self._resume_eligible:
+      # Mimic Rivian ACC: tapping stalk down snaps set speed to current speed (never decreases)
+      self.set_speed = max(self.set_speed, self._display_reference_speed(ret))
+
+    self._prev_cruise_enabled = ret.cruiseState.enabled
+    self._prev_stalk_down2 = stalk_down2
+    self._prev_stalk_down = stalk_down
+    self._frames_since_acc_on = (self._frames_since_acc_on + 1) if ret.cruiseState.enabled else 0
+
+    # Resume: count consecutive frames where ACC is on and DOWN_2 is held after arming
+    if self._resume_enabled and self._resume_eligible and ret.cruiseState.enabled and stalk_down2:
+      self._resume_acc_counter += 1
+    else:
+      self._resume_acc_counter = 0
+
+    if self._resume_acc_counter == 50 and self.last_active_set_speed is not None:
+      self.set_speed = self.last_active_set_speed
+      # Forget the remembered speed so a later DOWN_2 hold in the same ACC session cannot
+      # re-resume to a stale value; only a fresh ACC deactivation re-stashes a set speed.
+      self.last_active_set_speed = None
+      self._resume_eligible = False
+      self._resume_acc_counter = 0
+
   def update_ext(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
     button_events = []
 
-    if self.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE:
-      button_events.extend(self.update_longitudinal_upgrade(ret, can_parsers))
+    button_events.extend(self.update_set_speed(ret, can_parsers))
 
     # Watch the ACC command and response channel so a cruise fault leaves a readable record.
     # Silent on a healthy drive; see acc_fault_recorder.py for what it emits and why.

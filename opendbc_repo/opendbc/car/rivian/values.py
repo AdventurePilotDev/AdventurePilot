@@ -152,6 +152,12 @@ GEAR_MAP = {
   4: structs.CarState.GearShifter.drive,
 }
 
+# Low-speed smoothing of the model's curvature request (drive_helpers): always on with the angle harness, and on
+# torque control when the steering tune turns it on (steer_tune.py). Speed-scheduled low-pass, delay-compensated in
+# modeld, off by 8 m/s; crawl hold below ~7 mph, where the model's crawl curvature turned the wheel 30-35 deg at stops.
+LAT_SMOOTH_SECONDS = 0.4
+CRAWL_HOLD_SPEED = 3.0  # m/s
+
 AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll lowers lateral acceleration
 
 
