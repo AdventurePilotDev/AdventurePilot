@@ -10,9 +10,10 @@ import pytest
 
 from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
+from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt, MAX_SET_SPEED
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
-IDLE, DOWN_1 = 0, 3
+IDLE, DOWN_1, DOWN_2 = 0, 3, 4
 
 
 class FakeParams:
@@ -31,11 +32,11 @@ class _Parser:
     self.vl = vl
 
 
-def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, **params):
+def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, kit=True, op_long=True, **params):
   # built without __init__, which reads openpilot Params and the hardware type
   cs = CarStateExt.__new__(CarStateExt)
-  cs.CP = structs.CarParams(brand='rivian', openpilotLongitudinalControl=True)
-  cs.CP_SP = structs.CarParamsSP()
+  cs.CP = structs.CarParams(brand='rivian', openpilotLongitudinalControl=op_long)
+  cs.CP_SP = structs.CarParamsSP(flags=RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE.value if kit else 0)
   cs.set_speed = 10.0
   cs.increase_button = cs.decrease_button = False
   cs.distance_button = 0
@@ -53,11 +54,13 @@ def _make(true_speed=False, live_correction=False, offset_kph=0, comma4=False, *
                           SPCruiseSpeedOffset=offset_kph, **params)
   cs._speed_pref_counter = 0
   cs._shows_true_speed_setting = not comma4
+  cs._resume_enabled = params.pop("resume", False)
   cs._refresh_speed_prefs()
   return cs
 
 
 def _frame(cs, v_ego=30.0, v_cluster=None, cruise=True, vdm=IDLE, inc=False, dec=False, metric=False):
+  kit = bool(cs.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE)
   parsers = {
     Bus.alt: _Parser({"WheelButtons_Fwd": {"RightButton_Scroll": 255, "RightButton_RightClick": 2 if inc else 0,
                                            "RightButton_LeftClick": 2 if dec else 0},
@@ -65,9 +68,12 @@ def _frame(cs, v_ego=30.0, v_cluster=None, cruise=True, vdm=IDLE, inc=False, dec
     Bus.adas: _Parser({"Cluster": {"Cluster_Unit": 0 if metric else 1}}),
     Bus.pt: _Parser({"VDM_AdasSts": {"VDM_UserAdasRequest": vdm}}),
   }
+  if not kit:
+    del parsers[Bus.alt]  # no kit, no alt bus: reading it would raise KeyError
   ret = structs.CarState(vEgo=v_ego, vEgoCluster=v_ego + 1.0 if v_cluster is None else v_cluster)
   ret.cruiseState.enabled = cruise
-  cs.update_longitudinal_upgrade(ret, parsers)
+  ret.cruiseState.speed = -1.
+  cs.update_set_speed(ret, parsers)
   return ret
 
 
@@ -189,3 +195,53 @@ class TestCruiseButtonOffset:
     cs = _make(button_offset=3)
     cs.set_speed = 60 * CV.MPH_TO_MS
     assert _press(cs, 20)[1] == pytest.approx(61 * CV.MPH_TO_MS)
+
+
+class TestCommaHarness:
+  # No longitudinal kit: the stalk alone sets the speed. Before, the set speed stayed at the 90 mph maximum, so
+  # with no speed limit known the truck cruised toward 90 (route 59cf9188505e2ef3/000001cc--ee51c05eba, 82 mph).
+  def test_engaging_sets_the_current_speed(self):
+    cs = _make(kit=False)
+    _frame(cs, v_ego=30.0, v_cluster=31.0, cruise=False)
+    ret = _frame(cs, v_ego=30.0, v_cluster=31.0, cruise=True)
+    assert ret.cruiseState.speed == pytest.approx(31.0)
+    ret = _frame(cs, v_ego=35.0, v_cluster=36.0, cruise=True)
+    assert ret.cruiseState.speed == pytest.approx(31.0)  # holds while cruising, does not follow the truck
+
+  def test_tap_down_raises_to_the_current_speed(self):
+    cs = _make(kit=False)
+    _frame(cs, v_ego=30.0, v_cluster=31.0, cruise=False)
+    _frame(cs, v_ego=30.0, v_cluster=31.0)
+    _stalk_down(cs, v_ego=33.0, v_cluster=34.0)
+    assert cs.set_speed == pytest.approx(34.0)
+
+  def test_tap_down_never_lowers(self):
+    cs = _make(kit=False)
+    cs.set_speed = 33.0
+    _stalk_down(cs, v_ego=28.0, v_cluster=29.0)
+    assert cs.set_speed == pytest.approx(33.0)
+
+  def test_clamped_at_85_mph(self):
+    cs = _make(kit=False)
+    ret = _frame(cs, v_ego=45.0, v_cluster=46.0, cruise=False)
+    assert ret.cruiseState.speed == pytest.approx(MAX_SET_SPEED)
+
+  def test_resume_restores_the_last_speed(self):
+    cs = _make(kit=False, resume=True)
+    _frame(cs, v_ego=30.0, v_cluster=31.0, cruise=False)
+    _frame(cs, v_ego=30.0, v_cluster=31.0)  # engaged at 31
+    _frame(cs, v_ego=20.0, v_cluster=21.0, cruise=False)  # cancelled, slowed down
+    _frame(cs, v_ego=20.0, v_cluster=21.0, cruise=True, vdm=DOWN_2)  # re-engage holding DOWN_2
+    for _ in range(50):
+      _frame(cs, v_ego=20.0, v_cluster=21.0, cruise=True, vdm=DOWN_2)
+    assert cs.set_speed == pytest.approx(31.0)
+
+  def test_no_wheel_buttons_or_blindspot_without_the_kit(self):
+    cs = _make(kit=False)
+    ret = _frame(cs, inc=True)  # would raise if it touched the missing alt bus
+    assert not ret.leftBlindspot and not ret.rightBlindspot
+
+  def test_stock_longitudinal_leaves_the_set_speed_alone(self):
+    cs = _make(kit=False, op_long=False)
+    ret = _frame(cs, v_ego=30.0, v_cluster=31.0)
+    assert ret.cruiseState.speed == pytest.approx(-1.)
