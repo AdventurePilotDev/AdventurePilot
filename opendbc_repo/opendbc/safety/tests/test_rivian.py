@@ -96,13 +96,16 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
 
   # "Use enhanced Rivian MADS". Off, the panda has no MADS button, as in stock sunnypilot.
   ENHANCED_MADS = False
+  # a steering tune other than Stock (Advanced Controls): the panda allows the tunes' ceiling, torque control only
+  EXTENDED_TORQUE = False
 
   @property
   def _safety_param_sp(self):  # read by the base setUp() / _reset_safety_hooks() (upstream sunnypilot)
-    return RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0
+    return (RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0) | \
+           (RivianSafetyFlagsSP.EXTENDED_TORQUE if self.EXTENDED_TORQUE else 0)
 
   def _set_safety_param_sp(self):
-    self.safety.set_current_safety_param_sp(RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0)
+    self.safety.set_current_safety_param_sp(self._safety_param_sp)
 
   def setUp(self):
     self.VM = VehicleModel(get_safety_CP())
@@ -160,7 +163,7 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.VehicleSpeedSafetyTest, 
       if reinitialize:
         self.safety.init_tests()
       self._reset_safety_hooks()
-      expected_param = RivianSafetyFlagsSP.ENHANCED_MADS if self.ENHANCED_MADS else 0
+      expected_param = self._safety_param_sp
       self.assertEqual(self.safety.get_current_safety_param_sp(), expected_param)
       for cruise in (False, True):
         for bus in (2, 0):
@@ -621,6 +624,64 @@ class TestRivianStockSafetyEnhancedMads(TestRivianStockSafety):
 
 class TestRivianLongitudinalSafetyEnhancedMads(TestRivianLongitudinalSafety):
   ENHANCED_MADS = True
+
+
+# Extended torque limits (a steering tune other than Stock). The common torque tests run against the ceiling, so these
+# fail on a panda without the extended limits (it would refuse 440, or a step of 4 / 7).
+EXTENDED_TORQUE_LOOKUP = [13, 25, 27], [440, 325, 305]
+
+
+class TestRivianStockSafetyExtendedTorque(TestRivianStockSafety):
+  EXTENDED_TORQUE = True
+  MAX_TORQUE_LOOKUP = EXTENDED_TORQUE_LOOKUP
+  MAX_RATE_UP = 4
+  MAX_RATE_DOWN = 7
+
+
+class TestRivianLongitudinalSafetyExtendedTorque(TestRivianLongitudinalSafety):
+  EXTENDED_TORQUE = True
+  MAX_TORQUE_LOOKUP = EXTENDED_TORQUE_LOOKUP
+  MAX_RATE_UP = 4
+  MAX_RATE_DOWN = 7
+
+
+class TestRivianStockSafetyEnhancedMadsExtendedTorque(TestRivianStockSafetyExtendedTorque):
+  ENHANCED_MADS = True
+
+
+class TestRivianAngleSafetyExtendedTorqueIgnored(TestRivianAngleSafety):
+  """The steering tunes are for torque control only: with the angle channel the flag changes nothing, and the
+  inherited torque tests hold it to the stock limits."""
+  EXTENDED_TORQUE = True
+
+
+class TestRivianExtendedTorqueBoundary(TestRivianStockSafety):
+  """Without the flag the stock limits stand at 13 m/s: 440 and a step of 4 are refused."""
+
+  def _step(self, prev, torque):
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(13)
+    self._set_prev_torque(prev)
+    return self._tx(self._torque_cmd_msg(torque))
+
+  def test_extended_torque_boundary(self):
+    self.assertFalse(self._step(436, 440))
+    self.assertTrue(self._step(0, 3))
+    self.assertFalse(self._step(0, 4))
+
+
+class TestRivianExtendedTorqueBoundaryExtended(TestRivianExtendedTorqueBoundary):
+  """With the flag: up to 440 at 13 m/s and a step of 4, nothing past either."""
+  EXTENDED_TORQUE = True
+  MAX_TORQUE_LOOKUP = EXTENDED_TORQUE_LOOKUP
+  MAX_RATE_UP = 4
+  MAX_RATE_DOWN = 7
+
+  def test_extended_torque_boundary(self):
+    self.assertTrue(self._step(436, 440))
+    self.assertFalse(self._step(437, 441))
+    self.assertTrue(self._step(0, 4))
+    self.assertFalse(self._step(0, 5))
 
 
 class TestRivianIgnition(common.CanIgnitionSafetyTest):

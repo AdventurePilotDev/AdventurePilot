@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 from enum import IntEnum
 
 from openpilot.common.constants import CV
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, max_cruise_speed
 
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed_limit_settings import SpeedLimitSettingsLayout
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -41,6 +42,14 @@ def _rivian_button_offset_label(v: int) -> str:
   if v == 0:
     return tr("Default")
   return str(v)
+
+
+def _rivian_max_speed_label(v: int) -> str:
+  if v <= 0:
+    return tr("Off")
+  # the speed actually used: the setting is in the units shown, kept within 20 to 85 mph
+  ms = max_cruise_speed(v, ui_state.is_metric)
+  return f"{round(ms * CV.MS_TO_KPH)} km/h" if ui_state.is_metric else f"{round(ms * CV.MS_TO_MPH)} mph"
 
 
 def _cruise_speed_offset_label(v: int) -> str:
@@ -224,6 +233,20 @@ class CruiseLayout(Widget):
       label_callback=_rivian_button_offset_label,
       inline=True)
 
+    self.rivian_max_speed = option_item_sp(
+      title=tr("Rivian: Maximum Cruise Speed"),
+      description=tr("For Rivians without the longitudinal kit. The truck never cruises above this speed, " +
+                     "whatever the speed limit, your offset or the stalk asks for: useful when towing. " +
+                     "Engaging above it brings the truck down to it. Speed Limit Assist still slows for lower limits. " +
+                     "Off changes nothing. The number is in km/h or mph, whichever the device shows, so check it after switching units. " +
+                     "Takes effect after changing from OffRoad to OnRoad."),
+      param="RivianMaxCruiseSpeed",
+      min_value=0,
+      max_value=140,
+      value_change_step=5,
+      label_callback=_rivian_max_speed_label,
+      inline=True)
+
     self.lead_sensitivity_toggle = toggle_item_sp(
       title=tr("Custom Lead Sensitivity"),
       description=tr("Adjust when sunnypilot starts following a car ahead, and how steady that lead stays. " +
@@ -300,6 +323,7 @@ class CruiseLayout(Widget):
       self.ignore_radar_ghosts,
       self.rivian_resume_toggle,
       self.rivian_button_offset,
+      self.rivian_max_speed,
       self.sla_settings_button,
     ]
     return items
@@ -421,9 +445,14 @@ class CruiseLayout(Widget):
       self.rivian_resume_toggle.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
       self.rivian_button_offset.set_visible(is_rivian_long)
       self.rivian_button_offset.action_item.set_enabled(is_rivian_long and ui_state.is_offroad())
+      has_kit = ui_state.CP_SP is not None and bool(ui_state.CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE)
+      is_rivian_no_kit = is_rivian_long and not has_kit
+      self.rivian_max_speed.set_visible(is_rivian_no_kit)
+      self.rivian_max_speed.action_item.set_enabled(is_rivian_no_kit and ui_state.is_offroad())
       if not is_rivian_long and car_recognized:
         ui_state.params.remove("RivianResumeEnabled")
         ui_state.params.remove("RivianCruiseButtonOffset")
+        ui_state.params.remove("RivianMaxCruiseSpeed")
 
       step_text = "10 km/h" if ui_state.is_metric else "5 mph"
       range_text = "1 to 6" if ui_state.is_metric else "1 to 4"
@@ -441,6 +470,8 @@ class CruiseLayout(Widget):
       self.rivian_resume_toggle.action_item.set_enabled(False)
       self.rivian_button_offset.set_visible(False)
       self.rivian_button_offset.action_item.set_enabled(False)
+      self.rivian_max_speed.set_visible(False)
+      self.rivian_max_speed.action_item.set_enabled(False)
       self.following_time_offset.action_item.set_enabled(False)
       self.model_controls_speed_toggle.action_item.set_enabled(False)
       self.speed_boost_option.set_visible(False)

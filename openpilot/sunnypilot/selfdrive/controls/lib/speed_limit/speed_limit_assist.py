@@ -46,7 +46,11 @@ CRUISE_BUTTONS_MINUS = (ButtonType.decelCruise, ButtonType.setCruise)
 CRUISE_BUTTON_CONFIRM_HOLD = 0.5  # secs.
 
 # Cap mode (Rivian with openpilot longitudinal): Assist never sets the set speed, it only caps below it.
-CAP_LIMIT_HOLD = 10.  # secs. Keep capping at the last limit this long after the map stops giving one, then let go.
+# Keep capping at the last limit this far after the map and camera stop giving one, then let go. A distance, not a
+# time: at highway speed a 10 s hold let go within 300 m, and on a comma-harness truck letting go meant heading for
+# the 90 mph maximum (82 mph on route 59cf9188505e2ef3/000001cc--ee51c05eba, about 2.8 km without any limit).
+# Holding is never faster than letting go: the planner takes the lower of the set speed and this cap.
+CAP_LIMIT_HOLD_DISTANCE = 5000.  # m
 
 
 class SpeedLimitAssist:
@@ -99,7 +103,7 @@ class SpeedLimitAssist:
     self._next_speed_limit_final = 0.
     self._cap_v = V_CRUISE_UNSET
     self._cap_suspended = False
-    self._cap_limit_lost_frames = 0
+    self._cap_limit_lost_distance = 0.
     self._cap_target_limit_conv = 0
     self._cap_target_limit_conv_prev = 0
     self._limit_event = True
@@ -395,9 +399,9 @@ class SpeedLimitAssist:
 
     speed_conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
 
-    # Limit in force: the current one, or the last one for CAP_LIMIT_HOLD after the map stops giving one.
-    self._cap_limit_lost_frames = 0 if self._speed_limit > 0. else self._cap_limit_lost_frames + 1
-    has_limit = self._speed_limit_final_last > 0. and self._cap_limit_lost_frames * DT_MDL < CAP_LIMIT_HOLD
+    # Limit in force: the current one, or the last one for CAP_LIMIT_HOLD_DISTANCE after the sources stop giving one.
+    self._cap_limit_lost_distance = 0. if self._speed_limit > 0. else self._cap_limit_lost_distance + self.v_ego * DT_MDL
+    has_limit = self._speed_limit_final_last > 0. and self._cap_limit_lost_distance < CAP_LIMIT_HOLD_DISTANCE
     cap = self._speed_limit_final_last if has_limit else V_CRUISE_UNSET
 
     # A lower limit ahead: once its approach profile drops below the current cap, follow it so the new limit +

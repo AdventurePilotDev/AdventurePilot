@@ -16,6 +16,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lane_centering_settings import LaneCenteringSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.lane_change_settings import LaneChangeSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.mads_settings import MadsSettingsLayout
+from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.rivian_steer_tune_settings import RivianSteerTuneSettingsLayout
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.steering_sub_layouts.torque_settings import TorqueSettingsLayout
 
 
@@ -39,6 +40,7 @@ class PanelType(IntEnum):
   LANE_CHANGE = 2
   TORQUE_CONTROL = 3
   LANE_CENTERING = 4
+  RIVIAN_STEER_TUNE = 5
 
 
 class SteeringLayout(Widget):
@@ -50,6 +52,7 @@ class SteeringLayout(Widget):
     self._mads_settings_layout = MadsSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._torque_control_layout = TorqueSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
     self._lane_centering_layout = LaneCenteringSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
+    self._rivian_steer_tune_layout = RivianSteerTuneSettingsLayout(lambda: self._set_current_panel(PanelType.STEERING))
 
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=False, spacing=0)
@@ -88,6 +91,12 @@ class SteeringLayout(Widget):
                            + tr("Value is in mph; shown in km/h when metric is active. ")
                            + tr("Takes effect after changing from OffRoad to OnRoad.")),
       label_callback=lambda speed: f'{round(speed * 1.60934)} km/h' if ui_state.is_metric else f'{speed} mph',
+    )
+    # Rivians on torque control (stock or longitudinal harness), with Show Advanced Controls on
+    self._rivian_steer_tune_button = simple_button_item_sp(
+      button_text=lambda: tr("Rivian: Steering Tune"),
+      button_width=800,
+      callback=lambda: self._set_current_panel(PanelType.RIVIAN_STEER_TUNE)
     )
     self._lane_centering_toggle = toggle_item_sp(
       param="LaneCenteringEnabled",
@@ -148,6 +157,7 @@ class SteeringLayout(Widget):
       self._mads_settings_button,
       self._enable_angle_steering,
       self._angle_min_speed,
+      self._rivian_steer_tune_button,
       LineSeparatorSP(40),
       self._lane_centering_toggle,
       self._lane_centering_settings_button,
@@ -192,6 +202,9 @@ class SteeringLayout(Widget):
       self._enable_angle_steering.set_description(desc)
     # "always torque below speed" is only relevant when angle steering is available and enabled
     self._angle_min_speed.set_visible(angle_avail and self._enable_angle_steering.action_item.get_state())
+    # steering tune: torque-control Rivians only (no angle box), behind Show Advanced Controls
+    tune_avail = ui_state.CP is not None and ui_state.CP.brand == "rivian" and not (ui_state.CP.flags & RivianFlags.ANGLE_HARNESS)
+    self._rivian_steer_tune_button.set_visible(tune_avail and ui_state.params.get_bool("ShowAdvancedControls"))
     # Blendful (Models menu or Sunnylink) can switch this off, so follow the param
     self._lane_centering_toggle.action_item.set_state(ui_state.params.get_bool("LaneCenteringEnabled"))
     self._lane_centering_settings_button.action_item.set_enabled(self._lane_centering_toggle.action_item.get_state())
@@ -213,6 +226,8 @@ class SteeringLayout(Widget):
   def _render(self, rect):
     if self._current_panel == PanelType.LANE_CENTERING:
       self._lane_centering_layout.render(rect)
+    elif self._current_panel == PanelType.RIVIAN_STEER_TUNE:
+      self._rivian_steer_tune_layout.render(rect)
     elif self._current_panel == PanelType.LANE_CHANGE:
       self._lane_change_settings_layout.render(rect)
     elif self._current_panel == PanelType.MADS:
