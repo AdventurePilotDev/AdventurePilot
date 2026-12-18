@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 import numpy as np
 
 from opendbc.car.honda.interface import CarInterface
@@ -10,6 +12,14 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.radard import KalmanParams, RADAR_TO_CAMERA, Track
 from openpilot.selfdrive.modeld.constants import ModelConstants
+
+
+class _Messages(dict):
+  """The slice of SubMaster the planner reads: no message has a publish time and none is valid, so GPS stays out."""
+  def __init__(self, msgs):
+    super().__init__(msgs)
+    self.logMonoTime = defaultdict(int)
+    self.valid = defaultdict(bool)
 
 LEAD_STEPS = (np.asarray(ModelConstants.LEAD_T_IDXS) / DT_MDL).astype(int)
 
@@ -94,7 +104,7 @@ class Maneuver:
 
     # Model requests more acceleration so the lead policy must handle slowdowns.
     model.action.desiredAcceleration = float(self.a_ego[i] + 0.5)
-    return {
+    return _Messages({
       'radarState': radar,
       'modelV2': model,
       'carState': car.CarState(vEgo=v_ego, standstill=v_ego < 0.01, vCruise=float(self.v_cruise[i] * CV.MS_TO_KPH)),
@@ -105,7 +115,7 @@ class Maneuver:
       'carStateSP': custom.CarStateSP(),
       'liveMapDataSP': custom.LiveMapDataSP(),
       'gpsLocation': log.GpsLocationData(),
-    }
+    })
 
   def _step(self, i):
     self.planner.update(self._make_messages(i))
