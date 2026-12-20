@@ -564,6 +564,33 @@ class TestProcessArtifact(ManagerDownloadTestBase):
     assert self.read_path() == WHOLE_BODY, "the small model always runs on the comma"
     assert store[ACTIVE_BUNDLE_KEYS["qcom"]]["ref"] == "ref"
 
+  def clear_cache_keeps(self, link_on: bool, chestnut: bool = False) -> set[str]:
+    """Clear model cache with a small pick, a big pick and a stray file on disk: what is left."""
+    params, store = self._make_params_with_store()
+    self.manager.params = params
+    for source, name in (("qcom", "small.pkl"), ("chestnut", "big.pkl")):
+      bundle = custom.ModelManagerSP.ModelBundle.new_message()
+      bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
+      bundle.init('models', 1)
+      bundle.models[0].artifact.fileName = name
+      store[ACTIVE_BUNDLE_KEYS[source]] = bundle.to_dict()
+    for name in ("small.pkl", "big.pkl", "stray.pkl"):
+      with open(os.path.join(self.dest, name), 'wb') as f:
+        f.write(b"x")
+    with mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=link_on), \
+         mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=chestnut), \
+         mock.patch.object(manager_module.Paths, 'model_root', return_value=self.dest):
+      self.manager.clear_model_cache()
+    return set(os.listdir(self.dest))
+
+  def test_clear_cache_drops_the_big_model_jetlink_drives(self):
+    assert self.clear_cache_keeps(link_on=True) == {"small.pkl"}, "the comma never loads the big pick over Jetlink"
+
+  def test_clear_cache_keeps_both_picks_otherwise(self):
+    for link_on, chestnut in ((False, False), (True, True)):
+      with self.subTest(link_on=link_on, chestnut=chestnut):
+        assert self.clear_cache_keeps(link_on, chestnut) == {"small.pkl", "big.pkl"}
+
   def test_download_ref_is_released_only_if_unchanged(self):
     for current, removed in ((b"new-ref", False), (b"ref", True)):
       self.params = self.manager.params = mock.MagicMock()

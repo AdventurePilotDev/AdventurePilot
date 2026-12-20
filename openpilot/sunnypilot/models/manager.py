@@ -506,6 +506,8 @@ class ModelManagerSP:
     """ Clears the model cache directory of all files except those in the active model bundle."""
     active_files = []
     for source in ACTIVE_BUNDLE_KEYS:
+      if source == "chestnut" and jetlink_drives_big_model():
+        continue  # the big pick drives over Jetlink, which never loads the comma's copy
       if selected_bundle := get_selected_bundle(self.params, source):
         for model in selected_bundle.models:
           if model.artifact.fileName:
