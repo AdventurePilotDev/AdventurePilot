@@ -3,7 +3,7 @@ Speed Limit Assist on Rivian with openpilot longitudinal: cap mode (issue #23).
 
 Assist never sets the set speed. It caps below the driver's own set speed at limit + offset, follows the approach
 profile for a lower limit ahead, steps aside on any set-speed change until the next new limit, and lets go after the
-map stops giving a limit for CAP_LIMIT_HOLD.
+map and camera stop giving a limit for CAP_LIMIT_HOLD_DISTANCE.
 """
 from openpilot.cereal import custom
 from opendbc.car.car_helpers import interfaces
@@ -14,7 +14,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfaces
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist, CAP_LIMIT_HOLD, \
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist, CAP_LIMIT_HOLD_DISTANCE, \
   DISABLED_GUARD_PERIOD, V_CRUISE_UNSET
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.common.test import OpenpilotTestCase
@@ -111,14 +111,39 @@ class TestRivianCapMode(OpenpilotTestCase):
     assert self.sla.state != SpeedLimitAssistState.inactive
     assert self.sla.output_v_target == 45 * MPH
 
+  def _frames_for(self, distance, v_ego):
+    return int(distance / (v_ego * DT_MDL))
+
   def test_map_dropout_holds_then_lets_go(self):
     self.engage(v_ego=45 * MPH, cluster=70 * MPH, limit=45 * MPH)
-    hold_frames = int(CAP_LIMIT_HOLD / DT_MDL)
+    hold_frames = self._frames_for(CAP_LIMIT_HOLD_DISTANCE, 45 * MPH)
     self.step(hold_frames - 5, v_ego=45 * MPH, cluster=70 * MPH, limit=0., final=45 * MPH)
     assert self.sla.output_v_target == 45 * MPH
     self.step(10, v_ego=45 * MPH, cluster=70 * MPH, limit=0., final=45 * MPH)
     assert self.sla.state == SpeedLimitAssistState.pending
     assert self.sla.output_v_target == V_CRUISE_UNSET  # the driver's own set speed applies
+
+  def test_highway_gap_keeps_the_cap(self):
+    # Route 59cf9188505e2ef3/000001cc--ee51c05eba: map 60 + 14 offset, then about 85 s (2.8 km) with no limit from
+    # either source at 74 mph. The old 10 s hold let go after 330 m and the truck went for its set speed (82 mph).
+    self.step(GUARD_FRAMES, v_ego=74 * MPH, cluster=85 * MPH, limit=60 * MPH, final=74 * MPH)
+    self.step(int(85 / DT_MDL), v_ego=74 * MPH, cluster=85 * MPH, limit=0., final=74 * MPH, event=False)
+    assert self.sla.output_v_target == 74 * MPH
+    assert self.sla.state in (SpeedLimitAssistState.active, SpeedLimitAssistState.adapting)
+
+  def test_hold_is_by_distance_not_time(self):
+    # Stopped or crawling, the held limit does not run out with the clock.
+    self.engage(v_ego=30 * MPH, cluster=45 * MPH, limit=30 * MPH)
+    self.step(int(120 / DT_MDL), v_ego=0., cluster=45 * MPH, limit=0., final=30 * MPH, event=False)
+    assert self.sla.output_v_target == 30 * MPH
+
+  def test_limit_back_resets_the_hold(self):
+    self.engage(v_ego=45 * MPH, cluster=70 * MPH, limit=45 * MPH)
+    hold_frames = self._frames_for(CAP_LIMIT_HOLD_DISTANCE, 45 * MPH)
+    self.step(hold_frames - 5, v_ego=45 * MPH, cluster=70 * MPH, limit=0., final=45 * MPH)
+    self.step(v_ego=45 * MPH, cluster=70 * MPH, limit=45 * MPH, event=False)
+    self.step(hold_frames - 5, v_ego=45 * MPH, cluster=70 * MPH, limit=0., final=45 * MPH)
+    assert self.sla.output_v_target == 45 * MPH
 
   def test_approach_profile_followed_once_below_cap(self):
     self.engage(v_ego=60 * MPH, cluster=70 * MPH, limit=60 * MPH)
@@ -164,7 +189,7 @@ class TestRivianCapWakeUps(TestRivianCapMode):
 
   def test_limit_returning_after_gap_stays_aside(self):
     self._step_aside()
-    self.step(int(CAP_LIMIT_HOLD / DT_MDL) + 10, v_ego=57 * MPH, cluster=57 * MPH, limit=0., final=40 * MPH, event=False)
+    self.step(self._frames_for(CAP_LIMIT_HOLD_DISTANCE, 57 * MPH) + 10, v_ego=57 * MPH, cluster=57 * MPH, limit=0., final=40 * MPH, event=False)
     self.step(20, v_ego=57 * MPH, cluster=57 * MPH, limit=40 * MPH, event=False)
     assert self.sla.state == SpeedLimitAssistState.inactive
 

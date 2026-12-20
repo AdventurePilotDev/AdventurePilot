@@ -3,7 +3,7 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.rivian.carcontroller import CarController
 from opendbc.car.rivian.carstate import CarState
 from opendbc.car.rivian.radar_interface import RadarInterface
-from opendbc.car.rivian.values import CAR, R1T_WHEELBASE, RivianFlags, RivianSafetyFlags, is_r1t
+from opendbc.car.rivian.values import CAR, CRAWL_HOLD_SPEED, LAT_SMOOTH_SECONDS, R1T_WHEELBASE, RivianFlags, RivianSafetyFlags, is_r1t
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 
@@ -28,8 +28,8 @@ class CarInterface(CarInterfaceBase):
     ret.steerAtStandstill = True
     # speed-scheduled lateral curvature low-pass (delay-compensated in modeld); damps the
     # angle plant's crawl-speed limit cycle, off by 8 m/s
-    ret.lateralSmoothSeconds = 0.4
-    ret.lateralCrawlHoldSpeed = 3.0  # ~7 mph: the model's crawl curvature turned the wheel 30-35 deg at stops (drive_helpers CrawlHold)
+    ret.lateralSmoothSeconds = LAT_SMOOTH_SECONDS
+    ret.lateralCrawlHoldSpeed = CRAWL_HOLD_SPEED  # the model's crawl curvature turned the wheel 30-35 deg at stops (drive_helpers CrawlHold)
     ret.steerLimitTimer = 0.8
 
   @staticmethod
@@ -60,7 +60,7 @@ class CarInterface(CarInterfaceBase):
     # Upstream (opendbc #3805): Gen 1 trucks can run alpha longitudinal on the stock comma harness, no kit needed.
     # Still opt-in (AlphaLongitudinalEnabled, a development-only toggle) and the panda only accepts 0x160 on
     # ALLOW_DEBUG builds. GEN2 is untested upstream, so it still needs the longitudinal harness (_get_params_sp).
-    # Without the kit there is no set-speed source: cruiseState.speed stays at V_CRUISE_MAX (see carstate).
+    # Without the kit the cruise stalk still sets the speed (carstate_ext.update_set_speed); only the wheel buttons need it.
     ret.alphaLongitudinalAvailable = docs or not (ret.flags & RivianFlags.GEN2)
     if alpha_long and ret.alphaLongitudinalAvailable:
       ret.openpilotLongitudinalControl = True

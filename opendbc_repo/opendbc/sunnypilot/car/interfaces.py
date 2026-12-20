@@ -17,6 +17,8 @@ from opendbc.car.ford.values import FordFlags
 from opendbc.car.gm.values import GMFlags
 from opendbc.car.honda.values import HondaFlags
 from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian.values import CRAWL_HOLD_SPEED, LAT_SMOOTH_SECONDS, RivianFlags
 from opendbc.car.subaru.values import SubaruFlags
 from opendbc.car.toyota.values import ToyotaFlags
 from opendbc.car.volkswagen.values import VolkswagenFlags
@@ -116,6 +118,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
   _initialize_coop_steering(CP, CP_SP, params_dict)
   _initialize_tesla_mads_screen_button(CP, CP_SP, params_dict)
   _initialize_rivian_enhanced_mads(CP, CP_SP, params_dict)
+  _initialize_rivian_steer_tune(CP, CP_SP, params_dict)
   _initialize_radar_tracks(CP, CP_SP, can_recv, can_send)
   _initialize_stop_and_go(CP, CP_SP, params_dict)
   _initialize_toyota(CP, CP_SP, params_dict)
@@ -166,6 +169,19 @@ def _initialize_rivian_enhanced_mads(CP: structs.CarParams, CP_SP: structs.CarPa
     if str(params_dict.get("RivianEnhancedMads", False)) in ("1", "True"):
       CP_SP.flags |= RivianFlagsSP.ENHANCED_MADS.value
       CP_SP.safetyParam |= RivianSafetyFlagsSP.ENHANCED_MADS
+
+
+def _initialize_rivian_steer_tune(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
+                                  params_dict: dict[str, str]) -> None:
+  # Steering tune (Advanced Controls), torque control only: the angle harness keeps its own limits and smoothing.
+  # Read once here so the panda and the controller agree for the whole drive (steer_tune.py).
+  if CP.brand == 'rivian' and not (CP.flags & RivianFlags.ANGLE_HARNESS):
+    tune = steer_tune.resolve(params_dict.get)
+    if tune.extended:
+      CP_SP.safetyParam |= RivianSafetyFlagsSP.EXTENDED_TORQUE
+    if tune.smoothing:
+      CP.lateralSmoothSeconds = LAT_SMOOTH_SECONDS
+      CP.lateralCrawlHoldSpeed = CRAWL_HOLD_SPEED
 
 
 def _initialize_radar_tracks(CP: structs.CarParams, CP_SP: structs.CarParamsSP,
