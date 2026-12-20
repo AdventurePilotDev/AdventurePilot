@@ -1,8 +1,8 @@
 # Rivian Speed Limit Assist
 
-**Applies to:** Rivian R1T / R1S with openpilot longitudinal control (the longitudinal or angle harness). With stock longitudinal, Assist stays unavailable. Custom speed limit offsets work on any car.
+**Applies to:** Rivian R1T / R1S with openpilot longitudinal control (the longitudinal or angle harness, or, on a Gen 1 truck, alpha longitudinal on the comma harness). With stock longitudinal (the truck's own cruise control), Assist stays unavailable. Custom speed limit offsets work on any car.
 
-**Where it has landed:** `dev` and `dev-a`, from 17 December 2026. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** `dev` and `dev-a`, from 17 December 2026. The comma-harness changes (the limit sets the cruising speed, Maximum Cruise Speed) and the 5 km hold arrived with the 20 December 2026 update. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
 
 **Menu location:**
 - comma 3 / 3X: **Settings > Cruise > Speed Limit > Speed Limit**, set to **Assist**.
@@ -16,15 +16,28 @@ Thanks to pmalekian, who decoded the truck's camera speed limit, and to the test
 
 With **Speed Limit = Assist**, the truck is held at or below the speed limit + your offset, and it slows down *before* a lower speed limit so that it reaches the new limit at the sign.
 
-- **Assist never sets your cruise speed.** You choose your set speed as usual: buttons, stalk, Cruise Button Offset, Resume. Assist only caps the speed below it. It never takes you above your set speed.
+- **With the longitudinal kit, Assist never sets your cruise speed.** You choose your set speed as usual: buttons, stalk, Cruise Button Offset, Resume. Assist only caps the speed below it. It never takes you above your set speed.
+- **On the comma harness (no longitudinal kit), the limit sets the cruising speed.** See [On the comma harness](#on-the-comma-harness) below.
 - **Lower limits apply automatically**, with one "Auto adjusting to speed limit" alert each time Assist starts heading for a new limit below your set speed.
 - **Slowing for a lower limit starts early**, gently (planned at 0.8 m/s^2), so the new limit + offset is reached at the change point. It allows 1 s for GPS delay and the truck's response, plus 15 m for error in where the map puts the change. On the first road test the earlier, larger margin (2 s + 35 m) arrived 60 to 100 m early. With the current margin, road tests reached the new speed about 35 to 60 m before the map's change point. The trade-off is that you can cross a sign a few km/h over when the map puts the change late.
-- **Higher limits** apply once the map shows you've passed the change point, and never above your set speed.
+- **Higher limits** apply once the map shows you've passed the change point. With the kit they never take you above your set speed.
 - **Stepping Assist aside:** change your set speed in any way (+/-, stalk, Resume) and Assist stops capping until the **next new limit**, then comes back by itself. Use this when the map is wrong. Pressing the accelerator overrides it as usual.
 - **What counts as a new limit:** a new reading from the camera, a new map limit, or the start of a slow-down for a lower limit ahead. A source dropping out does not count: the camera's held reading expiring, or the map limit vanishing and coming back at the same value. (On the first road test those woke Assist mid-section for no visible reason.)
-- **ADJUSTED box (3X):** while Assist is holding you below your set speed, a box under MAX shows the speed it is holding you to. MAX always shows your own set speed.
+- **ADJUSTED box (3X):** while Assist is holding you below your set speed, a box under MAX shows the speed it is holding you to. On the comma harness it also shows when the limit takes you above the stalk speed. MAX always shows your own set speed.
 - **SLA badge (3X):** a green "SLA" badge under the speed limit sign (or under the AHEAD box, when that shows) whenever Speed Limit is set to Assist. It shows the mode only; the ADJUSTED box shows when Assist is lowering the speed.
-- **No limit at all:** Assist keeps the last limit for 10 seconds, then lets go and your own set speed applies.
+- **No limit at all:** Assist keeps the last limit for 5 km (about 3 miles) of driving, then lets go and your own set speed applies. Map and camera limits often both drop out for a mile or two on a highway; before this change Assist let go after 10 seconds. On a tester's drive with the new hold, Assist kept holding 70 mph through about 90 seconds with no limit from either source.
+
+### On the comma harness
+
+Without the longitudinal kit, the stalk can only set the speed the truck is already doing, and until this update the set speed was fixed at 90 mph. So on the comma harness, with Speed Limit = Assist:
+
+- **With a limit, the truck cruises at the limit plus offset,** up or down as the limit changes, even above the speed you set with the stalk. You don't need to touch the stalk when the limit changes. It never goes above 90 mph, or above your **Maximum Cruise Speed** if you set one (see below). Cars ahead, curves and the other speed controls still slow it.
+- **With no limit, it falls back to the stalk speed:** engaging sets your current speed, a stalk-down tap raises it to your current speed (it never lowers it), and Resume restores the last one. The stalk speed is kept between 20 and 85 mph. Before this update, the truck headed for 90 mph whenever there was no limit.
+- **To override a wrong limit,** speed up to the speed you want and tap the stalk down. That steps Assist aside, and the truck holds the tapped speed until the next new limit.
+- **With Assist off,** the stalk speed always applies.
+- **Maximum Cruise Speed** (off by default) sets a top speed for the comma harness, for example when towing: Assist still raises the speed to the limit plus offset and slows for lower limits, but never above it, and the stalk can't set a speed above it. Engaging faster than it brings the truck down to it.
+
+Trucks with the longitudinal kit or the angle harness are unchanged.
 
 ### Where the limits come from
 
@@ -57,6 +70,9 @@ This differs from upstream sunnypilot, where Assist on cars like the Rivian asks
 | Speed Limit Offset | Speed Limit > Offset | None, Fixed (km/h or mph), % or **Custom** (see below). Assist aims for limit + offset, also at the sign. Use None to cross signs at the posted limit. The limit + offset is rounded down to a whole km/h or mph (35 mph + 10% drives at 38). |
 | Custom offsets | Speed Limit > Offset = Custom > Customize Offsets (3X); Cruise > Speed Limits > Custom Speed Limit Offsets (Sunnylink) | The speed to drive at for each limit. |
 | Offline OSM maps | Settings > OSM | Map speed limits need the maps downloaded for your area. |
+| Rivian: Maximum Cruise Speed | Cruise (3X); Vehicle > Rivian (Sunnylink) | Comma harness only, off by default. A top speed in km/h or mph, whichever the device shows (20 to 85 mph, 32 to 137 km/h). Check it after switching units, since the number is kept and read in the new unit. Hidden on the 3X with the longitudinal kit; Sunnylink shows it but it has no effect there. Takes effect on the next drive. |
+
+New settings appear after one more reboot on the new build.
 
 ### Custom offsets
 

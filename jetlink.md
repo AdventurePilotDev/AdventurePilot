@@ -2,7 +2,7 @@
 
 **Applies to:** any car AdventurePilot supports, on a **comma 3X or comma 4**.
 
-**Where it has landed:** `dev` and `dev-a`, from 5 December 2026. From the mid-December 2026 update the two carry the same code and work with any harness. It first appeared on the experimental branches `devj` and `devj-a` on 17 November 2026; you no longer need those. Jetlink is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** `dev` and `dev-a`, from 5 December 2026; updated to Jetlink v0.11.1 on 20 December 2026. From the mid-December 2026 update the two carry the same code and work with any harness. It first appeared on the experimental branches `devj` and `devj-a` on 17 November 2026; you no longer need those. Jetlink is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
 
 > **Experimental.** Jetlink is off unless you turn it on, and it is still an early feature on AdventurePilot. Jetlink itself is already used on other openpilot forks, and when the AdventurePilot version was tried on a comma with a Mac, the big model ran at full speed for several sessions of a few minutes each. Only use it if you are comfortable being an early tester, and be ready to take over at any time.
 
@@ -63,11 +63,13 @@ Do the setup with the car parked and both devices online. The cables guide is al
 
    Choose **USB** for a Jetson, Mac, Linux PC or Android phone, and **iOS** for an iPhone or iPad. The setting can only be changed while the car is OffRoad.
 4. **Plug in the computer or phone** with the USB 3 cable and start Jetlink on it.
-5. **Pick the big model.** Use the **Big Model** list under **Settings > Models**. It is sunnypilot's list of big models, the same list you see with Jetlink off. Start with the default, which is also the model Jetlink runs when nothing is picked. The computer downloads the model and prepares it, which takes a few minutes the first time.
+5. **Pick the big model.** Use the **Big Model** list under **Settings > Models**. It is sunnypilot's list of big models, the same list you see with Jetlink off. Start with the default, which is also the model Jetlink runs when nothing is picked. From the 20 December 2026 update (Jetlink v0.11.1), **the comma downloads the picked model itself**, parked or driving, so a model picked in the driveway can be ready by the next drive. It uses Wi-Fi when there is one and cellular otherwise, and moves to Wi-Fi when that comes up. **This can use mobile data** when you pick a big model the comma does not have yet and there is no Wi-Fi. A future update, in testing now, will skip downloading the big model to the comma when it isn't needed there, to save space on the device. It will be released after more testing. The computer or phone then prepares the model, which takes a few minutes the first time.
+
+   **Keep both sides on the same Jetlink version.** With the 20 December update the comma runs Jetlink v0.11.1. Update the phone app or the Jetlink software on the computer to v0.11 as well; per zoompilot, models with extra inputs (below) need v0.11 on both sides.
 
    Jetlink keeps its own index of the big models it can run, and nearly every model in the list is in it. A model that is not in Jetlink's index will not load through Jetlink, and the comma keeps driving on the small model. As of mid-December 2026 that applies to two models: **Fidx Driving Model (November 08, 2026)** and **ETCW Driving (November 21, 2026)**.
 
-Under the Jetlink row the Models screen shows what is going on: what is on the USB-C port, and progress while the model downloads and prepares.
+Under the Jetlink row the Models screen shows what is going on: what is on the USB-C port, and progress while the model prepares. The comma's own download of the model does not show a progress panel yet.
 
 ---
 
@@ -90,6 +92,7 @@ The small model always drives first. When the big model is ready, the comma tell
 
 ## Things to note
 
+- **Models with extra inputs** (such as the Behavior Conditioning Model) work from the 20 December update: Jetlink gives them the same value comma's own software would. A model Jetlink cannot feed properly stays on the small model, with the reason on screen, instead of driving with missing inputs.
 - **If the big model never took over for you in December:** with the mid-December update (14 December), the big model could no longer load through Jetlink. Jetlink connected, but the comma stayed on the small model. The 17 December update fixes this.
 - **Blendful works while the big model drives** (from 17 December 2026). Before that, Blendful's lane-line nudge was silently skipped whenever the big model was driving.
 - **The small model is the safety net, not a guarantee.** When the link is lost, the car keeps steering on the small model, which may behave differently from the big one. Stay alert.

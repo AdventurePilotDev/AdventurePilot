@@ -64,7 +64,7 @@ Location: **Settings -> Steering**, directly under "Rivian: Enable angle steerin
 - Sets a speed below which the car **always uses torque steering**, even though angle steering is enabled. Angle-mode steering can be poor at very low speed, so this lets you keep the smoother torque behavior for slow driving and let angle steering take over once you speed up.  
 - The value is in **mph** (shown in **km/h** when your device is set to metric), adjustable from **0 to 40** mph. **0 means off** - no low-speed forcing, exactly as before.  
 - The value is **true vehicle speed**. Your dash speedometer may read about **1 mph higher** than this (it is deliberately optimistic), so the threshold matches the speedo exactly when you have "Always Display True Speed" turned on, and reads about 1 mph low against the dash otherwise.  
-- Also available remotely through **Sunnylink** (Steering page).
+- Also available remotely through **Sunnylink** (Steering page). Sunnylink always shows this value in **mph**, also on a metric device (before the 20 December 2026 update it was wrongly labeled km/h there, though the number was always mph). Showing it in km/h in Sunnylink on metric devices is planned for a later update.  
 
 How it behaves on the road:
 
