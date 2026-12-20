@@ -356,6 +356,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianCruiseButtonOffset", {PERSISTENT | BACKUP, INT, "0"}},
+    {"RivianMaxCruiseSpeed", {PERSISTENT | BACKUP, INT, "0"}},  // mph, 0=off; Rivians without the longitudinal kit
     {"RivianEnhancedMads", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianEnableAngleSteering",       {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RivianAngleSteerMinSpeed",        {PERSISTENT | BACKUP, INT,  "0"}},
@@ -364,6 +365,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RivianAngleSteerPhase",           {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT,  "0"}},
     {"RivianAngleSaturated",            {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianOfftrackCompensationEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // steering tune, torque control only (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive, 3 Custom
+    {"RivianSteerTune",                 {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerLowBoost",             {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerHighBoost",            {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerDeltaUp",              {PERSISTENT | BACKUP, INT,  "3"}},
+    {"RivianSteerDeltaDown",            {PERSISTENT | BACKUP, INT,  "5"}},
+    {"RivianSteerSmoothing",            {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianOfftrackCompensationGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
 
     // Stop Distance
