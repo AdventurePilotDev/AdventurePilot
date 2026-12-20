@@ -356,10 +356,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianCruiseButtonOffset", {PERSISTENT | BACKUP, INT, "0"}},
-    {"RivianMaxCruiseSpeed", {PERSISTENT | BACKUP, INT, "0"}},  // mph, 0=off; Rivians without the longitudinal kit
+    {"RivianMaxCruiseSpeed", {PERSISTENT | BACKUP, INT, "0"}},  // km/h or mph as the device shows, 0=off; Rivians without the longitudinal kit
     {"RivianEnhancedMads", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"RivianEnableAngleSteering",       {PERSISTENT | BACKUP, BOOL, "1"}},
     {"RivianAngleSteerMinSpeed",        {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianAngleSteerMinSpeedUnit",    {PERSISTENT | BACKUP, INT,  "0"}},  // unit of the value above: 0 old mph, 1 mph, 2 km/h
     {"RivianForceTorqueSteer",          {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianForceTorqueSteerReq",       {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
     {"RivianAngleSteerPhase",           {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT,  "0"}},

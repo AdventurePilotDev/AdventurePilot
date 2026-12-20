@@ -8,6 +8,7 @@ from opendbc.car.structs import car
 from enum import IntEnum
 
 from opendbc.car.rivian.values import RivianFlags
+from opendbc.sunnypilot.car.rivian.values import angle_min_speed_max, migrate_angle_min_speed
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, simple_button_item_sp, option_item_sp, LineSeparatorSP
@@ -83,14 +84,15 @@ class SteeringLayout(Widget):
       param="RivianAngleSteerMinSpeed",
       title=lambda: tr("Rivian: Always-Torque Below Speed"),
       min_value=0,
-      max_value=40,
+      max_value=angle_min_speed_max(ui_state.is_metric),
       value_change_step=1,
       description=lambda: (tr("Below this speed, steering always uses torque even when angle steering is enabled. 0 = no minimum. ")
-                           + tr("This is true vehicle speed; the dash may read about 1 mph higher. ")
-                           + tr("Steering returns to angle mode only once about 3 mph above this speed. ")
-                           + tr("Value is in mph; shown in km/h when metric is active. ")
+                           + (tr("This is true vehicle speed; the dash may read about 2 km/h higher. ") if ui_state.is_metric else
+                              tr("This is true vehicle speed; the dash may read about 1 mph higher. "))
+                           + (tr("Steering returns to angle mode only once about 5 km/h above this speed. ") if ui_state.is_metric else
+                              tr("Steering returns to angle mode only once about 3 mph above this speed. "))
                            + tr("Takes effect after changing from OffRoad to OnRoad.")),
-      label_callback=lambda speed: f'{round(speed * 1.60934)} km/h' if ui_state.is_metric else f'{speed} mph',
+      label_callback=lambda speed: ("Off" if speed == 0 else f'{speed} km/h' if ui_state.is_metric else f'{speed} mph'),
     )
     # Rivians on torque control (stock or longitudinal harness), with Show Advanced Controls on
     self._rivian_steer_tune_button = simple_button_item_sp(
@@ -239,4 +241,9 @@ class SteeringLayout(Widget):
 
   def show_event(self):
     self._set_current_panel(PanelType.STEERING)
+    # Always-Torque Below Speed is kept in the display units: convert an older mph value, or one from before a units
+    # switch, before the control reads it (the car side does the same at the start of a drive)
+    if ui_state.is_offroad() and ui_state.CP is not None and ui_state.CP.brand == "rivian":
+      migrate_angle_min_speed(ui_state.params)
+    self._angle_min_speed.action_item.max_value = angle_min_speed_max(ui_state.is_metric)
     self._scroller.show_event()
