@@ -21,6 +21,7 @@ from openpilot.selfdrive.ui.sunnypilot.onroad.circular_alerts import CircularAle
 from openpilot.selfdrive.ui.sunnypilot.onroad.speed_renderer import SpeedRenderer
 from openpilot.selfdrive.ui.sunnypilot.onroad.steering_mode_button import SteeringModeButton
 from openpilot.selfdrive.ui.sunnypilot.onroad.model_speed_button import ModelSpeedButton, MODEL_OFF_COLOR, MODEL_OFF_DIM_COLOR
+from openpilot.selfdrive.ui.sunnypilot.onroad.sla_pause_button import SlaPauseButton
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.selfdrive.ui.onroad.hud_renderer import HudRenderer, UI_CONFIG, FONT_SIZES, COLORS, CRUISE_DISABLED_CHAR
 from openpilot.system.ui.lib.application import gui_app
@@ -48,6 +49,7 @@ class HudRendererSP(HudRenderer):
     self._torque_bar = TorqueBar(scale=3.0, always=True)
     self.steering_mode_button = SteeringModeButton()
     self.model_speed_button = ModelSpeedButton()
+    self.sla_pause_button = SlaPauseButton()
     self._set_speed_rect: rl.Rectangle | None = None
 
     self.pcm_cruise_speed: bool = True
@@ -182,9 +184,11 @@ class HudRendererSP(HudRenderer):
                     value_color)
 
   def user_interacting(self) -> bool:
-    # the road view skips its own tap action (the sidebar) while the steering-mode wheel or the MAX box is pressed
+    # the road view skips its own tap action (the sidebar) while the steering-mode wheel, the MAX box or the speed
+    # limit sign is pressed
     return ((self.steering_mode_button.visible() and self.steering_mode_button.is_pressed) or
-            (self.model_speed_button.visible() and self.model_speed_button.is_pressed))
+            (self.model_speed_button.visible() and self.model_speed_button.is_pressed) or
+            (self.sla_pause_button.visible() and self.sla_pause_button.is_pressed))
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     self.speed_renderer.render(rect)
@@ -206,7 +210,11 @@ class HudRendererSP(HudRenderer):
     self.developer_ui.render(rect)
     self.lane_centering_indicator.render(rect)
     self.road_name_renderer.render(rect)
+    self.speed_limit_renderer.sla_paused = self.sla_pause_button.visible() and self.sla_pause_button.paused
     self.speed_limit_renderer.render(rect)
+    # the sign and its badge double as the switch that pauses Speed Limit Assist for this drive (Rivian)
+    if self.speed_limit_renderer.tap_rect is not None and self.sla_pause_button.visible():
+      self.sla_pause_button.render(self.speed_limit_renderer.tap_rect)
     self.smart_cruise_control_renderer.render(rect)
     self.turn_signal_controller.render(rect)
     self.circular_alerts_renderer.render(rect)
