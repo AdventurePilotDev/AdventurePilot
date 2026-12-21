@@ -20,6 +20,7 @@ DEFAULTS = {"SpeedLimitMode": 1, "SpeedLimitPolicy": 3, "SpeedLimitOffsetType": 
 
 
 class FakeParams:
+  """Like the real Params: a put without block=True is written later, so a get right after it still sees the old value."""
   def __init__(self, **values):
     self.values = dict(values)
 
@@ -27,7 +28,8 @@ class FakeParams:
     return self.values.get(key, DEFAULTS.get(key) if return_default else None)
 
   def put(self, key, value, block=False):
-    self.values[key] = value
+    if block:
+      self.values[key] = value
 
 
 def _ui(monkeypatch, brand="rivian", has_long=True, has_icbm=False, release=False, known=True, metric=False, **params):
@@ -94,13 +96,13 @@ def test_offset_value_label(monkeypatch, offset_type, metric, value, expected):
   assert speed_limit.offset_value_label(value) == expected
 
 
-def _step(monkeypatch, values, current):
+def _step(monkeypatch, values, current, on_change=None):
   """One tap on a ParamStepButton, without drawing it."""
   monkeypatch.setattr(BigButton, "_handle_mouse_release", lambda self, pos: None)
   btn = ParamStepButton.__new__(ParamStepButton)
   btn._step_param, btn._step_values, btn._step_default, btn._step_label = "SpeedLimitMode", values, 1, str
-  btn._step_on_change = None
   btn._step_params = FakeParams(SpeedLimitMode=current)
+  btn._step_on_change = (lambda: on_change(btn._step_params)) if on_change else None
   btn.set_value = lambda value: None
   btn._handle_mouse_release(None)
   return btn._step_params.get("SpeedLimitMode")
@@ -115,6 +117,13 @@ def test_mode_tap_reaches_assist_where_available(monkeypatch):
   _ui(monkeypatch, has_long=True)
   assert _step(monkeypatch, speed_limit.mode_values, int(Mode.warning)) == int(Mode.assist)
   assert _step(monkeypatch, speed_limit.mode_values, int(Mode.assist)) == int(Mode.off)
+
+
+def test_on_change_sees_the_new_value(monkeypatch):
+  # the offset value and the custom note are shown or hidden from the param as soon as the offset type is tapped
+  seen = []
+  _step(monkeypatch, (0, 1, 2, 3), 0, on_change=lambda params: seen.append(params.get("SpeedLimitMode")))
+  assert seen == [1]
 
 
 def test_offset_tap_from_value_set_elsewhere(monkeypatch):

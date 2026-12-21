@@ -26,5 +26,5 @@ def enforce_speed_limit_assist_availability() -> bool:
   available = speed_limit_assist_available()
   if available is False and ui_state.CP.brand != "mock":
     if ui_state.params.get("SpeedLimitMode", return_default=True) == int(SpeedLimitMode.assist):
-      ui_state.params.put("SpeedLimitMode", int(SpeedLimitMode.warning))
+      ui_state.params.put("SpeedLimitMode", int(SpeedLimitMode.warning), block=True)
   return bool(available)

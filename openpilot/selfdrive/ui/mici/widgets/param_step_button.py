@@ -36,7 +36,7 @@ class ParamStepButton(BigButton):
     values = self._values()
     cur = self._current()
     nxt = next((v for v in values if v > cur), values[0])
-    self._step_params.put(self._step_param, nxt)
+    self._step_params.put(self._step_param, nxt, block=True)  # on_change may read it back
     self.set_value(self._step_label(nxt))
     if self._step_on_change:
       self._step_on_change()
