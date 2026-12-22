@@ -18,7 +18,8 @@ PARAM_REFRESH_S = 1.0
 
 
 class SlaPauseButton(Widget):
-  """Invisible tap target over the speed limit sign and its SLA badge (Rivian with openpilot longitudinal).
+  """Invisible tap target over the speed limit sign and its SLA badge (Rivian with openpilot longitudinal). The comma 4
+  has no sign: its HUD draws an SLA badge of its own and calls toggle() from its tap handling.
 
   With Speed Limit Mode = Assist, a tap pauses Assist for the rest of the drive: the truck then behaves as in Warning
   mode, and the badge turns amber and reads SLA OFF. Another tap brings Assist back. The saved mode never changes,
