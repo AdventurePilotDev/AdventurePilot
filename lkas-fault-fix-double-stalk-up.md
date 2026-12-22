@@ -15,8 +15,6 @@ The `stg` version is a port of the same fix, not a different one: the safety cod
 
 **Carries the complete fix, both halves:** `dev`, `dev-a`, and today's `stg` and `stg-a`. `rel` and `rel-a` carry the first half only (see "One half or both" below). The shared parts are additionally proposed upstream as sunnypilot/opendbc draft PR #493, which is their proper long-term home.
 
-**Not yet fixed:** `ap-dev`, which has no part of the fix.
-
 ---
 
 ## In one line
@@ -40,7 +38,7 @@ If you have experienced an unexplained permanent LKAS fault after fiddling with 
 
 ## Where this came from
 
-This was not found by code review or guesswork. A tester hit the fault on the road, and the cause was traced through the actual drive log (route `c17ea97dc5472650/00000006`, segment 3), one CAN frame at a time, until the full chain was proven end to end.
+This was not found by code review or guesswork. A tester hit the fault on the road, and the cause was traced through the actual drive log, one CAN frame at a time, until the full chain was proven end to end.
 
 Worth being clear about one thing: **this bug is not new, and the steering-architecture change did not cause it.** The same faulty machinery had been present on `stg-a` and `dev` for a long time before this. The new build simply produced the first clean, readable log of it happening, which is what made the diagnosis possible.
 
@@ -85,7 +83,7 @@ All of these changes are in the panda safety layer, so they deserve a direct ans
 Mostly, you will notice **nothing** - which is the point. Specifically:
 
 - Stalk-up to engage MADS behaves the same as before in normal use.  
-- Engaging twice in quick succession, or engaging shortly after cancelling cruise, no longer risks faulting the steering.  
+- Engaging twice in quick succession, or engaging shortly after canceling cruise, no longer risks faulting the steering.  
 - No settings changed, nothing new to configure.
 
 ---

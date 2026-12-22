@@ -1,6 +1,6 @@
 # Live Learning Speed Correction
 
-**Applies to:** any car where openpilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that normally means the longitudinal or angle harness.
+**Applies to:** any car where openpilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on.
 
 Wheel speed is not the true speed. Tire size, wear and pressure all shift it, so a car set to 70 can quietly hold 68 or 72. Live Learning Speed Correction lets the car learn how far its wheel speed is from GPS, then aims the cruise set speed at the GPS figure instead.
 
@@ -21,7 +21,7 @@ On a car with standard tires the learned difference is usually 0 and nothing cha
 ## Turning it on
 
 1. Park the car. The settings can only be changed while parked (OffRoad).
-2. Open the **Cruise** menu on the device, or the **Cruise** page in Sunnylink.
+2. Open the **Cruise** menu on a comma 3 / 3X, or the **Cruise** page in Sunnylink. On a comma 4 use Sunnylink: the settings are not in the comma 4's own menus.
 3. Turn on **Live Learning Speed Correction**. It is off by default.
 
 A second setting then appears: **Speed Correction Offset**, from -5 to +5. This is what has been learned so far, in whole km/h (on a car set to mph the device also shows the mph it amounts to, for example "+2 km/h (+1.2 mph)"). Positive means the wheels read high. You can also set it by hand if you already know your tire bias; learning carries on from your value.

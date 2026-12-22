@@ -1,6 +1,6 @@
 # Rivian: Cruise Speed Buttons
 
-**Applies to:** Rivian R1T / R1S. Rivian-only. Needs openpilot longitudinal control with the longitudinal or angle harness.
+**Applies to:** Rivian R1T / R1S. Rivian-only. Needs openpilot longitudinal control with the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop. On the comma harness openpilot cannot see these buttons.
 
 Two changes to the steering-wheel speed buttons (right click = faster, left click = slower).
 
@@ -23,7 +23,7 @@ There is no setting for this; it is how the buttons work now.
 A long press snaps the set speed to a round number: multiples of 5 mph, or 10 km/h. If you would rather sit on 73 than 75, the offset shifts that grid.
 
 1. Park the car. The setting can only be changed while parked (OffRoad).
-2. Open the **Cruise** menu on the device, or the **Rivian** section of the **Vehicle** page in Sunnylink.
+2. Open the **Cruise** menu on a comma 3 / 3X, or the **Rivian** section of the **Vehicle** page in Sunnylink. On a comma 4 use Sunnylink.
 3. Set **Rivian: Cruise Button Offset** from 0 to 6. 0, the default, keeps the plain round numbers.
 
 | Offset | Long press lands on (mph) | Long press lands on (km/h) |

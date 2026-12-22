@@ -1,6 +1,6 @@
 # Model Speed Boost
 
-**Applies to:** any car where openpilot controls the speed (openpilot longitudinal). Developed and driven on the Rivian R1T / R1S.
+**Applies to:** any car where openpilot controls the speed (openpilot longitudinal). On a Rivian R1T / R1S that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on. Developed and driven on the Rivian.
 
 **Where it has landed:** `dev` and `dev-a`, from 17 December 2026. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
 

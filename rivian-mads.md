@@ -8,7 +8,7 @@ MADS (Modular Assistive Driving System) runs lane centering independently of cru
 
 ## Use enhanced Rivian MADS
 
-**New in the October 2026 update, on `dev` and `dev-a`.** Settings -> Steering -> Customize MADS -> **Use enhanced Rivian MADS**. Also in Sunnylink on the Steering page. Rivian only; other brands never see it.
+**New in the October 2026 update, on `dev` and `dev-a`.** Settings -> Steering -> Customize MADS -> **Use enhanced Rivian MADS**. Also in Sunnylink on the Steering page, which is the only place to set it on a comma 4. Rivian only; other brands never see it.
 
 Everything AdventurePilot adds to MADS on a Rivian is now behind this one switch:
 
@@ -18,16 +18,16 @@ Everything AdventurePilot adds to MADS on a Rivian is now behind this one switch
 | **Engaging steering** | Stalk click up, or engaging cruise | Engaging cruise brings steering with it |
 | **Brake pedal** | Your choice of Disengage, Remain Active or Pause | Disengage only |
 | **Park, Reverse, full stalk pull** | Switch MADS off | Park and Reverse pause MADS (stock behavior) |
-| **Minimum speed to engage** | Applies | Not used (greyed out) |
+| **Minimum speed to engage** | Applies | Not used (grayed out) |
 
 **Default:**
 
 - **Updating an existing install:** the switch is turned **on** for you, so nothing changes about how your car behaves.
 - **Fresh install:** the switch starts **off**, giving stock sunnypilot MADS. Turn it on to get the behavior the rest of this guide describes.
 
-**Changing it:** only while parked (it is greyed out with the car on). It takes effect after changing from OffRoad to OnRoad, because it is passed to the panda safety code when the car starts. In Sunnylink it shows a restart badge for the same reason.
+**Changing it:** only while parked (it is grayed out with the car on). It takes effect after changing from OffRoad to OnRoad, because it is passed to the panda safety code when the car starts. In Sunnylink it shows a restart badge for the same reason.
 
-**When you turn it on for the first time on a fresh install, check the brake-pedal mode.** While it was off, the car was locked to Disengage regardless of the stored setting. The stored setting on a fresh install is the sunnypilot default, **Remain Active**, and that is what you get once enhanced MADS is on unless you choose otherwise. See [The three brake-pedal modes](#the-three-brake-pedal-modes).
+**When you turn it on, check the brake-pedal mode.** While the switch is off the car is locked to Disengage, and **Disengage** is also saved as the setting: when you drive with the switch off, and when you open Customize MADS on a comma 3 / 3X. So that is normally what you start with. If you turn enhanced MADS on from Sunnylink before the first drive, you get the sunnypilot default instead, **Remain Active**, where the brake does not turn steering off. See [The three brake-pedal modes](#the-three-brake-pedal-modes).
 
 The rest of this guide describes MADS with the switch **on**.
 
@@ -37,25 +37,31 @@ The rest of this guide describes MADS with the switch **on**.
 
 **To engage MADS:** tap the stalk up (not past the detent), from either ACC or fully disengaged. Further taps up toggle MADS off and on. (The toggle-on-repeat behavior may not have been present in earlier Rivian MADS versions.)
 
-**To disengage MADS:** tap or hold the brake pedal. This is the single, consistent disengage action, and it works the same way whichever brake mode you are in.
+**To disengage MADS:** what the brake does depends on the [brake-pedal mode](#the-three-brake-pedal-modes) you chose:
 
-**Stalk full up** (past the detent), or selecting **Park** or **Reverse**, disengages ACC and MADS together. Do not get into the habit of using stalk full up to disengage: done while stopped or crawling, it can put the car into Reverse by accident. Use the brake.
+| Mode | Brake pedal | To switch steering off |
+| :---- | :---- | :---- |
+| **Disengage** | Switches off cruise and steering | Brake, or a stalk tap up |
+| **Remain Active** | Switches off cruise only. **Steering stays on.** | Stalk tap up |
+| **Pause** | Switches off cruise, and pauses steering while you hold it | Stalk tap up |
+
+**Stalk full up** (past the detent), or selecting **Park** or **Reverse**, disengages ACC and MADS together, in every mode. Do not get into the habit of using stalk full up to disengage: done while stopped or crawling, it can put the car into Reverse by accident. Use the actions in the table.
 
 ---
 
 ## The three brake-pedal modes
 
-Set under **Settings -> Steering -> Customize MADS -> Steering Mode on Brake Pedal**. All three options work with **Use enhanced Rivian MADS** on. With it off, Rivian is locked to **Disengage**, as in stock sunnypilot, and the menu says so. For safety, the design keeps a single disengage action (the brake) regardless of which mode is selected.
+Set under **Settings -> Steering -> Customize MADS -> Steering Mode on Brake Pedal**. All three options work with **Use enhanced Rivian MADS** on. With it off, Rivian is locked to **Disengage**, as in stock sunnypilot, and the menu says so.
 
 ### Disengage
 
 Tapping or holding the brake disengages **both** ACC and MADS. Re-engage MADS with a stalk tap up.
 
-This is what the car uses whenever enhanced MADS is off. Earlier builds also wrote Disengage into the setting on a device's first drive; that step has been removed, because the off state now covers it. If you turn enhanced MADS on, the mode is whatever the setting says - **Remain Active** on a fresh install unless you change it.
+This is what the car uses whenever enhanced MADS is off, and driving that way saves it as the setting. If you want another mode after turning enhanced MADS on, choose it.
 
 ### Remain Active
 
-Tapping or holding the brake disengages ACC if it is running but **leaves MADS active**. This is the main way to engage MADS in this mode. Disengage MADS with a stalk tap up.
+Tapping or holding the brake disengages ACC if it is running but **leaves MADS active**: the car keeps steering. Disengage MADS with a stalk tap up.
 
 ### Pause
 
@@ -70,7 +76,7 @@ Two things to know about Pause, both new in the October 2026 update:
 
 ## Minimum speed to engage MADS
 
-**Setting:** Settings -> Steering -> MADS -> *Minimum Speed to Engage MADS*. Also on the Sunnylink Steering page. **On by default, at 5 mph.** Part of **Use enhanced Rivian MADS**: with that switch off the setting is greyed out and has no effect, since the stalk does not engage MADS at all. In **Pause** mode it also applies to resuming after you release the brake.
+**Setting:** Settings -> Steering -> MADS -> *Minimum Speed to Engage MADS*. Also on the Sunnylink Steering page. **On by default, at 5 mph.** Part of **Use enhanced Rivian MADS**: with that switch off the setting is grayed out and has no effect, since the stalk does not engage MADS at all. In **Pause** mode it also applies to resuming after you release the brake.
 
 Below the set speed, engaging MADS **with the stalk alone** is refused, silently - there is no alert. After updating, this can look like a fault when you press the stalk while stopped or crawling. It is not. If you do not want the gate, set it to **0** and it is gone.
 
@@ -80,7 +86,13 @@ Below the set speed, engaging MADS **with the stalk alone** is refused, silently
 - The value is read once when the drive starts. Change it while parked - a mid-drive change takes effect only after the next OffRoad to OnRoad transition.
 - Building from source: a new setting key needs one full reboot to appear. Published builds handle this for you.
 
-**Why you would want it:** at walking pace a stalk press is more often a slip or a habit than a real request for the car to start steering - manoeuvring in a car park, creeping in traffic, edging out of a driveway. A floor means the stalk only acts once you are moving fast enough for lane centering to make sense.
+**Why you would want it:** at walking pace a stalk press is more often a slip or a habit than a real request for the car to start steering - maneuvering in a parking lot, creeping in traffic, edging out of a driveway. A floor means the stalk only acts once you are moving fast enough for lane centering to make sense.
+
+---
+
+## Engaging when openpilot cannot
+
+**From the 20 December 2026 update, on `dev` and `dev-a`.** If you press the stalk down to engage while openpilot cannot (for example with the seatbelt unlatched), you see the reason, and steering stays off until you engage again. Before, fixing the cause while driving could end in a red "Controls Mismatch" screen a couple of seconds later.
 
 ---
 
@@ -112,8 +124,6 @@ Three-mode brake-pedal support is part of the same body of Rivian MADS work on t
 **Also on** the `dev` and `dev-a` development trunks, which carry the same code.
 
 In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, so `rel` and `rel-a` have Reverse fully disengaging MADS and the minimum speed to engage. The enhanced Rivian MADS setting and the Park/Reverse-with-brake fix came later and are on `dev` and `dev-a` only.
-
-**Not yet on** `ap-dev` - it still behaves the old way for the reverse and minimum-speed changes.
 
 ---
 

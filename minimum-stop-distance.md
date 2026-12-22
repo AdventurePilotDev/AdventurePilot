@@ -1,6 +1,6 @@
 # Minimum Stop Distance
 
-**Applies to:** any car where sunnypilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that needs the xnor longitudinal harness (xnor.shop).
+**Applies to:** any car where sunnypilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on.
 
 Minimum Stop Distance lets the car stop closer behind a stopped vehicle in slow traffic. As standard, sunnypilot stops 6.0 m (about 20 ft) short of the car in front, which can feel like a lot in town queues. This setting brings that down to as little as 4.5 m (about 15 ft).
 
@@ -21,7 +21,7 @@ It only changes the gap behind a stopped car. How far back the car follows a mov
 ## Turning it on
 
 1. Park the car. The settings can only be changed while parked (OffRoad).
-2. Open the **Cruise** menu on the device, or the **Cruise** page in Sunnylink.
+2. Open the **Cruise** menu on a comma 3 / 3X, or the **Cruise** page in Sunnylink. On a comma 4 use Sunnylink: the settings are not in the comma 4's own menus.
 3. Set **Minimum Stop Distance** to **4.5 m**, **5.0 m**, **5.5 m** or **6.0 m** (the default, no change).
    In Sunnylink the value is shown in tenths of a meter: 45 means 4.5 m and 60 means 6.0 m.
 

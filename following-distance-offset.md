@@ -1,6 +1,6 @@
 # Following Distance Offset
 
-**Applies to:** any car where sunnypilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that needs the xnor longitudinal harness (xnor.shop).
+**Applies to:** any car where sunnypilot controls the speed (openpilot longitudinal control). On a Rivian R1T / R1S that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on.
 
 Following Distance Offset lets you nudge how far back the car follows a moving vehicle in front, without giving up the driving personality you like. Pick Aggressive, Standard or Relaxed as usual, then move the gap a little closer or a little further to taste.
 
@@ -23,7 +23,7 @@ It only changes the gap while both cars are moving. How close the car stops behi
 ## Turning it on
 
 1. Park the car. The setting can only be changed while parked (OffRoad).
-2. Open the **Cruise** menu on the device, or the **Cruise** page in Sunnylink.
+2. Open the **Cruise** menu on a comma 3 / 3X, or the **Cruise** page in Sunnylink. On a comma 4 use Sunnylink: the setting is not in the comma 4's own menus.
 3. Set **Following Distance Offset** anywhere from **-20%** to **+20%**, in steps of 5%.
 
 The new value takes effect after changing from OffRoad to OnRoad.

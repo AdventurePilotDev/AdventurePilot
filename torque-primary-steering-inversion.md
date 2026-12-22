@@ -1,8 +1,10 @@
 # Torque-Primary Steering (the "inversion")
 
-**Build:** `stg-a` prebuilt `v2026.08.06-48` **Source commit:** `670f76fe9` - "Rivian: xnor torque-primary inversion on the stg-a platform" **Applies to:** Rivian R1T / R1S **fitted with the xnor extreme angle harness**. This build gates on that harness: without it the car is dashcam only and openpilot will not control the vehicle at all. Torque-only support on a standard comma harness is being worked on separately and is not part of this build.
+**Build:** `stg-a` prebuilt `v2026.08.06-48` **Source commit:** `670f76fe9` - "Rivian: xnor torque-primary inversion on the stg-a platform" **Applies to:** Rivian R1T / R1S **fitted with the xnor extreme angle harness**. This build gates on that harness: without it the car is dashcam only and openpilot will not control the vehicle at all.
 
-**Where it has landed:** the `stg-a-src` line (and its `stg-a` prebuilts from `v2026.08.06-48` onward). From the mid-December 2026 update it is on both `dev` and `dev-a`, which now carry the same code and check for the angle harness at the start of each drive: without the harness the car steers with torque instead of going to dashcam. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md#7-one-branch-for-every-harness). Not yet on `stg`, `rel` or `rel-a`.
+**Where it has landed:** every line that supports angle steering: `stg-a` (from `v2026.08.06-48`), `rel-a`, and `dev` / `dev-a`. In October 2026 the `stg-a` line of that time became today's `rel-a`. On `stg-a` and `rel-a` the Extreme (angle) harness is required, as above. From the mid-December 2026 update `dev` and `dev-a` carry the same code and check for the harness at the start of each drive: without it the car steers with torque instead of going to dashcam. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md#7-one-branch-for-every-harness). Not on `stg` or `rel`, which steer with torque only.
+
+> **This page describes the first build, from August 2026.** Later builds added to it: see [Added since this build](#added-since-this-build), and [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md) for how it works today.
 
 ---
 
@@ -58,18 +60,20 @@ The indicator waits for about 10 frames of genuinely zero torque before calling 
 
 This is a change to how the car is steered. Treat the first drives as a shakedown, not a commute.
 
-1. **Lag learning resets once.** Because the control type changed, the system deliberately throws away the steering-lag estimate it learned under the old architecture rather than carrying a wrong number into the new one. Expect the first drive to feel slightly less dialled in while it re-learns.  
+1. **Lag learning resets once.** Because the control type changed, the system deliberately throws away the steering-lag estimate it learned under the old architecture rather than carrying a wrong number into the new one. Expect the first drive to feel slightly less dialed in while it re-learns.  
 2. **Watch the wheel tint** and check it matches what you feel. Green while you are hands-off in a steady curve, blue when you have a hand on.  
 3. **Check the handoff in a corner**, not just on a straight. Take a hand on and off mid-curve and confirm it neither lurches nor unwinds.
 
 ---
 
-## Known gaps in this specific build
+## Added since this build
 
-Be aware of these. They are not faults introduced by this change, but they are what this build ships with.
+The first build had these gaps. Both were closed in `v2026.08.11-59`, so every current `stg-a`, `rel-a`, `dev` and `dev-a` build has them:
 
-- **No "Take Control" warning in angle mode.** If a corner is tighter than the steering can actually deliver while it is steering on the angle channel, this build gives you **no on-screen prompt**. The stock warning keys off the torque controller, which is idle in angle mode. A fix exists and is queued for a later staging build. Until then, do not rely on the system to tell you it has run out of steering - watch the road.  
-- Everything else in the feature queue (configurable minimum speeds, the on-screen wheel-tap angle/torque toggle, the settings for them) is **not** in this build. It is being promoted one commit at a time.
+- **The "Take Control" warning in angle mode.** The first build gave no on-screen prompt when a corner was tighter than the angle channel could deliver.
+- **The controls for choosing how the car steers:** the angle steering switch, the on-screen wheel tap and the always-torque speed.
+
+On `dev` and `dev-a`, the mid-December 2026 update also made the hand-back to angle steering more patient, and changed the wheel icon on the comma 3 / 3X. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md).
 
 ---
 

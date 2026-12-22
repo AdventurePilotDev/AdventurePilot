@@ -32,7 +32,7 @@ With Custom Lead Sensitivity off, the car uses its standard lead detection and t
 
 ## Turning it on
 
-1. Open the **Cruise** menu on the device, or the **Cruise** page in Sunnylink.
+1. Open the **Cruise** menu on a comma 3 / 3X, or the **Cruise** page in Sunnylink. On a comma 4 use Sunnylink: the settings are not in the comma 4's own menus.
 2. Turn on **Custom Lead Sensitivity**. The four settings appear below it.
 3. Adjust the two confidence sliders using Recommended settings below as a starting point. Smooth Lead Handoffs and Ignore Stationary Radar Ghosts are on by default. Setting either confidence slider too low can make false leads more likely and cause phantom braking.
 

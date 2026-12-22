@@ -2,6 +2,8 @@
 
 When the car is parked and the screen has not been touched for a while, AdventurePilot shows a screen saver instead of just turning the screen off. It can show the word **AdventurePilot**, the word **sunnypilot**, up to fourteen characters you type yourself, or a picture you send from your phone or a laptop. Whatever it shows drifts around and changes color every time it touches an edge, which is what stops a still image or a line of text wearing a permanent mark into the screen.
 
+**Where it has landed:** `dev` / `dev-a` and `stg` / `stg-a`. On `rel` / `rel-a` only the **Screen Saver** switch and **Screen Saver Duration** are there: no choice of text, no custom text and no pictures yet.
+
 ## Turning it on
 
 Everything here lives under **Settings > Display**.

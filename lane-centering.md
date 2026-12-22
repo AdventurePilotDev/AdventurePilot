@@ -48,10 +48,10 @@ Those figures are for straight roads and gentle bends. When the model is cutting
 
 ## Turning it on
 
-1. Open **Settings > sunnypilot > Steering**.
+1. On a comma 3 / 3X, open **Settings > Steering**. On a comma 4, use Sunnylink (below): these settings are not in the comma 4's own menus.
 2. Turn on **Lane Centering**.
 
-   **Lane Centering and Blendful are now either/or** (from the mid-December 2026 update, `dev` and `dev-a`). Blendful (Settings > Models) also nudges the car toward the middle of the lane, and running both double-corrects. Turning one on turns the other off, on the device, on the comma 4 and in Sunnylink. If both are on when the device starts (for example after restoring a backup), Blendful is kept and Lane Centering is turned off.
+   **Lane Centering and Blendful are now either/or** (from the mid-December 2026 update, `dev` and `dev-a`). Blendful (Settings > Models) also nudges the car toward the middle of the lane, and running both double-corrects. Turning one on turns the other off, on the device and in Sunnylink. If both are on when the device starts (for example after restoring a backup), Blendful is kept and Lane Centering is turned off.
 3. The adjustments live behind **Customize Lane Centering**, which becomes available once the feature is on. **One-Line Mode** is in the same menu; its two distance settings appear once it is turned on.
 
 The same settings appear in Sunnylink under **Steering**, in their own **Lane Centering** section, with the adjustments in a **Lane Centering Settings** sub-panel.
@@ -276,7 +276,7 @@ What is worth writing down when you report back:
 
 ## How this differs from Adjust Camera Offset
 
-There is an existing setting, **Adjust Camera Offset** (Settings > sunnypilot > Models), that also moves the car sideways in its lane. They are not the same thing.
+There is an existing setting, **Adjust Camera Offset** (Settings > Models), that also moves the car sideways in its lane. They are not the same thing.
 
 | | Lane Centering and its Position in Lane | Adjust Camera Offset |
 | :---- | :---- | :---- |

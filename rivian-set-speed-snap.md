@@ -1,6 +1,6 @@
 # Rivian: Stalk Sets the Speed Shown on Screen
 
-**Applies to:** Rivian R1T / R1S. Rivian-only. Needs openpilot longitudinal control with the longitudinal or angle harness. Matters on a comma 3 / 3X with **Speedometer: Always Display True Speed** turned on.
+**Applies to:** Rivian R1T / R1S. Rivian-only. Needs openpilot longitudinal control: the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop. From the 20 December 2026 update a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on. Matters on a comma 3 / 3X with **Speedometer: Always Display True Speed** turned on.
 
 **Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet.
 

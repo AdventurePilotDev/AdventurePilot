@@ -1,8 +1,10 @@
 # OSM Maps: Download Only the Area Around You
 
-**Applies to:** any car, on any comma device that uses the offline OSM maps (for example for Speed Limit Assist or map-based Smart Cruise Control).
+**Applies to:** any car, on a comma 3 / 3X that uses the offline OSM maps (for example for Speed Limit Assist or map-based Smart Cruise Control).
 
 Until now the offline maps came a whole country or US state at a time. That can be a lot: picking Canada downloaded 1.4 GB, about 900 MB of it outside Canada. **Around Me** downloads only the maps within a distance you choose of where the car last had GPS. 250 km around Calgary is about 47 MB.
+
+**comma 4:** Map Area is not in the comma 4's menus or in Sunnylink, so it cannot be set there yet.
 
 **Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet.
 

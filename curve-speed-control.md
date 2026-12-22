@@ -4,7 +4,7 @@ Curve Speed Control slows the vehicle down ahead of a curve, holds a steady, com
 
 This is a **separate feature** from Smart Cruise Control - Vision (SCC-V) and Smart Cruise Control - Map (SCC-M). It has its own toggle and can be run on its own or alongside them. See [How it differs from SCC-V / SCC-M](#how-it-differs-from-scc-v--scc-m) below.
 
-**Where it has landed:** every current line: `rel` / `rel-a`, `stg` / `stg-a`, and `dev` / `dev-a`. `ap-dev` carries an earlier version without the later acceleration-smoothing fix.
+**Where it has landed:** every current line: `rel` / `rel-a`, `stg` / `stg-a`, and `dev` / `dev-a`.
 
 ## What it does
 
@@ -18,14 +18,14 @@ Part 1 does the smooth, planned-ahead work; part 2 is the safety net that catche
 
 ## Turning it on
 
-1. Open the **Cruise** menu.  
+1. Open the **Cruise** menu on a comma 3 / 3X, **Settings > Driving** on a comma 4, or the **Cruise** page in Sunnylink.  
 2. Turn on **Curve Speed Control**.
 
 Both parts are controlled by this single toggle. No map data or GPS is required - it works purely from the forward camera / driving model.
 
 ## Requirements
 
-* The car's speed must be managed by sunnypilot (sunnypilot Longitudinal Control). Curve Speed Control only acts while longitudinal control is engaged.  
+* The car's speed must be managed by sunnypilot (sunnypilot Longitudinal Control). On a Rivian that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; on `dev` and `dev-a` a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on. Curve Speed Control only acts while longitudinal control is engaged.  
 * It does not operate below **20 km/h (about 12 mph)**.  
 * It never drives faster than your set cruise speed - it only ever reduces speed for curves.  
 * Pressing the accelerator overrides it; it resumes when you lift off.
@@ -59,7 +59,7 @@ You can enable Curve Speed Control together with SCC-V and/or SCC-M. When more t
 
 ## Things to keep in mind
 
-* Alphalong (developer menu) must be enabled for this to be available  
+* On a Rivian, **sunnypilot Longitudinal Control (Alpha)** (Developer menu) must be on for this to be available  
 * This assists you - it does not replace attention. Keep your hands close to the wheel and be ready to take over, especially on unfamiliar or very sharp curves.  
 * Because it plans from what the camera can see, very sudden curves hidden right up to the last moment give it less room to slow early; the steering-load backstop is what covers those cases.  
 * Below 20 km/h it is inactive by design.  

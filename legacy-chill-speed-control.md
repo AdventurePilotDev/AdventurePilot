@@ -1,8 +1,10 @@
 # Use Legacy (Chill) Speed Control
 
-**Applies to:** any car where openpilot controls the speed (openpilot longitudinal control; on a
-Rivian, that means the longitudinal or angle harness). On cars where the car's own cruise control
-manages the speed, the setting is greyed out or hidden.
+**Applies to:** any car where openpilot controls the speed (openpilot longitudinal control). On a
+Rivian, that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from
+xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control
+(Alpha)** turned on. On cars where the car's own cruise control manages the speed, the setting is grayed
+out or hidden.
 
 **Where it has landed:** `dev` and `dev-a`, from 5 December 2026. It is not on `stg` / `stg-a` or
 `rel` / `rel-a` yet.
@@ -49,7 +51,7 @@ Where to find it:
 
 Default: **OFF**.
 
-- It only appears when openpilot controls the speed: greyed out on a comma 3 / 3X, hidden on a
+- It only appears when openpilot controls the speed: grayed out on a comma 3 / 3X, hidden on a
   comma 4.
 - It can only be changed in the settings **while parked**. To switch while driving, use the tap
   (section 2).
@@ -78,7 +80,7 @@ car moving from a stop, for example at a red light.
 | OFF | White (or green while Speed Limit Assist is holding the speed limit) |
 | ON | **Light blue** |
 
-The word MAX keeps its usual colour. When cruise is not set, the number is a dimmed light blue while
+The word MAX keeps its usual color. When cruise is not set, the number is a dimmed light blue while
 legacy is on. A tap on the MAX box no longer also opens the sidebar.
 
 ### comma 4: two taps
@@ -89,7 +91,7 @@ two taps:
 
 1. **Tap the top-left corner once.** The MAX box comes up. Nothing changes yet.
 2. **Tap it again while it is showing** (after about half a second). The setting switches, and the
-   box stays up for a moment in its new colour so you can see that it took.
+   box stays up for a moment in its new color so you can see that it took.
 
 A quick double tap on a hidden box does not switch: the box has to have been showing for half a
 second first. The same half second applies straight after a switch, so a stray extra tap cannot
@@ -102,7 +104,7 @@ switch it straight back.
 
 The distance bars (the three bars by the lead car icon) show whenever the MAX box is hidden, so you
 can tell which mode you are in for most of the drive. The lead car icon and the speed dial keep
-their usual colours. A tap on the MAX corner no longer also takes you to the home screen. When the
+their usual colors. A tap on the MAX corner no longer also takes you to the home screen. When the
 MAX box cannot show at all (not engaged, cruise not set, or an alert covering the corner), a tap
 there goes to the home screen as before.
 
@@ -145,6 +147,8 @@ legacy off, nothing here changes.
 - The model's extra acceleration on the Standard and Aggressive driving personalities acts on the
   model's request, so it does nothing while legacy is on. It starts again from zero after you switch
   legacy off.
+- [Model Speed Boost](model-speed-boost.md) is not available while legacy is on, since cruise already holds your
+  set speed.
 - This assists you; it does not replace your attention. Keep your hands close to the wheel and be
   ready to take over.
 
