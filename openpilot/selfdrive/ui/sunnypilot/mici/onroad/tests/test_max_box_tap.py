@@ -86,6 +86,8 @@ def _hud(model_on=True, showing_for=None, clock_now=100.0):
   hud._max_tap_armed = False
   hud._max_was_showing = False
   hud._hud_tap_consumed = False
+  hud._sla_tap_rect = None  # no SLA badge on screen
+  hud._sla_press_pos = None
   hud.set_speed_tint = None if model_on else MODEL_OFF_COLOR
   hud._set_speed_alpha_filter = FirstOrderFilter(0.0, 0.1, 0.05)
   hud._status = SimpleNamespace(weight=lambda status: 0.0)  # engaged: nothing faded for disengagement
