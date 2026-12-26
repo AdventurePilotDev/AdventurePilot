@@ -12,7 +12,8 @@ from opendbc.car.rivian.values import CarControllerParams, RivianFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
-from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
+from opendbc.sunnypilot.car.rivian.values import ANGLE_MIN_SPEED_PARAM, ANGLE_MIN_SPEED_UNIT_PARAM, RivianSafetyFlagsSP, \
+  angle_min_speed_ms, migrate_angle_min_speed
 
 GearShifter = structs.CarState.GearShifter
 
@@ -80,12 +81,13 @@ class CarController(CarControllerBase, MadsCarController):
     self._angle_phase_last = 0
     self._angle_sat_last = None  # None sentinel: first frame always writes, seeding the param so a
                                  # stale True from a prior boot cannot latch the warning on
-    # "always torque below speed" setting (mph param -> m/s, 0 = off) and its latched state
+    # "always torque below speed" setting (display units -> m/s, 0 = off) and its latched state
     self._angle_min_speed_ms = 0.0
     self._low_speed_torque = False
     if self._params is not None:
       self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
-      self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
+      # converts an older mph value (or one from before a units switch) to the display units once, at the start of a drive
+      self._angle_min_speed_ms = migrate_angle_min_speed(self._params)
 
   def update_live_params(self, roll, angle_offset_deg, stiffness_factor, steer_ratio):
     self.erc.roll = roll
@@ -121,7 +123,8 @@ class CarController(CarControllerBase, MadsCarController):
           self._angle_req_last = req
         if self.frame % 50 == 0:
           self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
-          self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
+          self._angle_min_speed_ms = angle_min_speed_ms(self._params.get(ANGLE_MIN_SPEED_PARAM, return_default=True),
+                                                        self._params.get(ANGLE_MIN_SPEED_UNIT_PARAM, return_default=True))
       # below the configured speed, pin torque even in angle mode (0 = off). Latched with a small
       # single-sided hysteresis band; pushed to the ExternalController before erc.update() so the channel sees it now.
       if self._angle_min_speed_ms > 0.0:

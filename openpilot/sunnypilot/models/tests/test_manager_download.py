@@ -242,11 +242,12 @@ class ManagerDownloadTestBase(OpenpilotTestCase):
   def download_bundle(self, source: str):
     asyncio.run(self.manager._download_bundle(self._bundle, self.dest, source))
 
-  def request_download(self) -> dict:
+  def request_download(self, source: str = "qcom") -> dict:
     self.make_artifact()
     self._bundle.ref = "ref"
     self._bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
-    self.manager.source_models = {"qcom": [self._bundle], "chestnut": []}
+    self.manager.source_models = {"qcom": [], "chestnut": []}
+    self.manager.source_models[source] = [self._bundle]
     self.manager.params, store = self._make_params_with_store()
     store["ModelManager_DownloadRef"] = "ref"
     with mock.patch.object(manager_module.Paths, 'model_root', return_value=self.dest):
@@ -533,6 +534,63 @@ class TestProcessArtifact(ManagerDownloadTestBase):
     self.request_download()
     assert self.manager.selected_bundle is None
 
+  def jetlink(self, link_on: bool, chestnut: bool = False) -> None:
+    self.enterContext(mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=link_on))
+    self.enterContext(mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=chestnut))
+
+  def test_big_pick_over_jetlink_is_taken_without_a_download(self):
+    self.jetlink(link_on=True)
+    store = self.request_download("chestnut")
+    assert self.server.request_ranges == [], "the comma's build of the big model is not fetched"
+    assert not os.path.exists(self.path)
+    assert store[ACTIVE_BUNDLE_KEYS["chestnut"]]["ref"] == "ref", "the pick goes straight into the big-model slot"
+    assert store["ModelManager_DownloadRef"] is None, "the request is released"
+    assert self.manager.selected_bundle is None, "no download row"
+
+  def test_big_pick_still_downloads_without_jetlink_or_with_a_chestnut(self):
+    for link_on, chestnut in ((False, False), (True, True)):
+      with self.subTest(link_on=link_on, chestnut=chestnut), contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=link_on))
+        stack.enter_context(mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=chestnut))
+        self.server.request_ranges.clear()
+        manager_module._remove_file(self.path)
+        store = self.request_download("chestnut")
+        assert self.read_path() == WHOLE_BODY, "the comma runs the big model itself, so it needs the file"
+        assert store[ACTIVE_BUNDLE_KEYS["chestnut"]]["ref"] == "ref"
+
+  def test_small_pick_downloads_with_jetlink_on(self):
+    self.jetlink(link_on=True)
+    store = self.request_download("qcom")
+    assert self.read_path() == WHOLE_BODY, "the small model always runs on the comma"
+    assert store[ACTIVE_BUNDLE_KEYS["qcom"]]["ref"] == "ref"
+
+  def clear_cache_keeps(self, link_on: bool, chestnut: bool = False) -> set[str]:
+    """Clear model cache with a small pick, a big pick and a stray file on disk: what is left."""
+    params, store = self._make_params_with_store()
+    self.manager.params = params
+    for source, name in (("qcom", "small.pkl"), ("chestnut", "big.pkl")):
+      bundle = custom.ModelManagerSP.ModelBundle.new_message()
+      bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
+      bundle.init('models', 1)
+      bundle.models[0].artifact.fileName = name
+      store[ACTIVE_BUNDLE_KEYS[source]] = bundle.to_dict()
+    for name in ("small.pkl", "big.pkl", "stray.pkl"):
+      with open(os.path.join(self.dest, name), 'wb') as f:
+        f.write(b"x")
+    with mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=link_on), \
+         mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=chestnut), \
+         mock.patch.object(manager_module.Paths, 'model_root', return_value=self.dest):
+      self.manager.clear_model_cache()
+    return set(os.listdir(self.dest))
+
+  def test_clear_cache_drops_the_big_model_jetlink_drives(self):
+    assert self.clear_cache_keeps(link_on=True) == {"small.pkl"}, "the comma never loads the big pick over Jetlink"
+
+  def test_clear_cache_keeps_both_picks_otherwise(self):
+    for link_on, chestnut in ((False, False), (True, True)):
+      with self.subTest(link_on=link_on, chestnut=chestnut):
+        assert self.clear_cache_keeps(link_on, chestnut) == {"small.pkl", "big.pkl"}
+
   def test_download_ref_is_released_only_if_unchanged(self):
     for current, removed in ((b"new-ref", False), (b"ref", True)):
       self.params = self.manager.params = mock.MagicMock()
@@ -687,6 +745,40 @@ class TestActiveBundle(OpenpilotTestCase):
     with mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=False):
       validate_active_bundles(params, {"qcom": [], "chestnut": []})
     params.remove.assert_not_called()
+
+  def test_big_pick_over_jetlink_is_kept_without_its_file(self):
+    # a big pick whose file is not on the device, as a pick taken over Jetlink is
+    bundle = custom.ModelManagerSP.ModelBundle.new_message()
+    bundle.ref = "big"
+    bundle.minimumSelectorVersion = helpers.REQUIRED_JSON_VERSION
+    bundle.init('models', 1)
+    bundle.models[0].artifact.fileName = "big_not_here.pkl"
+    bundle.models[0].artifact.downloadUri.sha256 = "ab" * 32
+    raw = bundle.to_dict()
+    catalog = {"qcom": [], "chestnut": [custom.ModelManagerSP.ModelBundle(**raw)]}
+    tmp = self.enterContext(tempfile.TemporaryDirectory())
+    self.enterContext(mock.patch.object(helpers.Paths, 'model_root', return_value=tmp))
+
+    def validate(link_on: bool, chestnut: bool):
+      params = slot_params(chestnut=raw)
+      with mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=link_on), \
+           mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=chestnut):
+        validate_active_bundles(params, catalog)
+      return params
+
+    validate(link_on=True, chestnut=False).remove.assert_not_called()
+    # the same raw bundle again, now with a chestnut fitted: the files are checked after all
+    validate(link_on=True, chestnut=True).remove.assert_called_once_with("ModelManager_ActiveBundleChestnut")
+    helpers._LAST_VALIDATED_RAW.clear()
+    validate(link_on=False, chestnut=False).remove.assert_called_once_with("ModelManager_ActiveBundleChestnut")
+
+  def test_big_pick_over_jetlink_must_still_match_the_catalog(self):
+    params = slot_params(chestnut=raw_bundle("gone"))
+    catalog = {"qcom": [], "chestnut": [custom.ModelManagerSP.ModelBundle(**raw_bundle("other"))]}
+    with mock.patch("openpilot.sunnypilot.jetlink_adapter.link_on", return_value=True), \
+         mock.patch("openpilot.sunnypilot.models.helpers.chestnut_present", return_value=False):
+      validate_active_bundles(params, catalog)
+    params.remove.assert_called_once_with("ModelManager_ActiveBundleChestnut")
 
   def test_reset_recomputes_runner_from_surviving_slot(self):
     tinygrad = int(custom.ModelManagerSP.Runner.tinygrad)
