@@ -216,8 +216,10 @@ class CarController(CarControllerBase, MadsCarController):
       long_allowed = CC.longActive and CS.out.cruiseState.enabled and not CS.out.gasPressed and not CS.out.brakePressed
       # At a stop, hold the brake until openpilot clearly asks to move off, so a plan that hovers on the stop/go
       # threshold does not nudge the truck forward. See standstill_hold.py.
+      lead = CC_SP.leadOne
       long_accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill,
-                                               CS.out.vEgo, long_allowed)
+                                               CS.out.vEgo, long_allowed, CS.out.gasPressed, CS.out.brakePressed,
+                                               lead.vLead if lead.status and lead.radar else 0.0)
       if long_allowed:
         # Cancel the VDM's uncompensated regen/creep drag so the truck delivers the accel we ask for
         # (less over-braking, more willing accel). Speed-scheduled, ramps from 0 at standstill so we
