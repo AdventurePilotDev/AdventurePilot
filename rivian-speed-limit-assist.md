@@ -2,7 +2,7 @@
 
 **Applies to:** Rivian R1T / R1S with openpilot longitudinal control (the xnor longitudinal harness or the xnor Extreme (angle) harness, or, on a Gen 1 truck, alpha longitudinal on the comma harness). With stock longitudinal (the truck's own cruise control), Assist stays unavailable. Custom speed limit offsets work on any car.
 
-**Where it has landed:** `dev` and `dev-a`, from 17 December 2026. The comma-harness changes (the limit sets the cruising speed, Maximum Cruise Speed) and the 5 km hold arrived with the 20 December 2026 update. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 17 December 2026, and on `stg` and `rel` since 29 December 2026. That includes the comma-harness changes (the limit sets the cruising speed, Maximum Cruise Speed) and the 5 km hold, which were added on 20 December 2026.
 
 **Menu location:**
 - comma 3 / 3X: **Settings > Cruise > Speed Limit > Speed Limit**, set to **Assist**.

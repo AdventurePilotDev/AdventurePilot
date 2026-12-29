@@ -4,7 +4,7 @@
 
 Wheel speed is not the true speed. Tire size, wear and pressure all shift it, so a car set to 70 can quietly hold 68 or 72. Live Learning Speed Correction lets the car learn how far its wheel speed is from GPS, then aims the cruise set speed at the GPS figure instead.
 
-**Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since the mid-December 2026 update, and on `stg` and `rel` since 29 December 2026.
 
 ---
 

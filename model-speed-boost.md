@@ -2,7 +2,7 @@
 
 **Applies to:** any car where openpilot controls the speed (openpilot longitudinal). On a Rivian R1T / R1S that means the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on. Developed and driven on the Rivian.
 
-**Where it has landed:** `dev` and `dev-a`, from 17 December 2026. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 17 December 2026, and on `stg` and `rel` since 29 December 2026.
 
 **Menu location:**
 - comma 3 / 3X: **Settings > Cruise > Model Speed Boost**, right under Use Legacy (Chill) Speed Control.

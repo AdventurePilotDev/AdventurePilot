@@ -2,7 +2,7 @@
 
 **Applies to:** Rivian R1T and R1S. Rivian-only. Works with or without the angle harness.
 
-**Where it has landed:** the `dev` and `dev-a` development trunks, from 31 October 2026. Not yet on `stg` / `stg-a` or `rel` / `rel-a`.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 31 October 2026, and on `stg` and `rel` since 29 December 2026.
 
 Two related changes, both from Gerrylum's work on his own R1T:
 

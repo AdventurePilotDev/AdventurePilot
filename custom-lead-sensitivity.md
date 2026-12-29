@@ -4,7 +4,7 @@
 
 Custom Lead Sensitivity lets you tune how soon your car starts following a vehicle ahead and how steadily it tracks that vehicle. It can also help prevent phantom braking when a radar return from a parked car, pole, or guardrail gets matched to what the camera sees as a moving car.
 
-**Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet. Off by default.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since the mid-December 2026 update, and on `stg` and `rel` since 29 December 2026. Off by default.
 
 ---
 

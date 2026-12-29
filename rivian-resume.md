@@ -1,6 +1,6 @@
 # Rivian Resume
 
-**Applies to:** Rivian R1T / R1S. Rivian-only. Needs longitudinal control enabled, with the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop. On `dev` and `dev-a`, from the 20 December 2026 update, a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on.
+**Applies to:** Rivian R1T / R1S. Rivian-only. Needs longitudinal control enabled, with the xnor longitudinal harness or the xnor Extreme (angle) harness, both from xnor.shop. From the 20 December 2026 update, a Gen 1 truck can also use it on the comma harness, with **sunnypilot Longitudinal Control (Alpha)** turned on.
 
 Rivian has no native cruise resume, unlike other brands. With a comma and openpilot longitudinal control you can get back most of the resume behavior you may be used to elsewhere.
 
@@ -40,13 +40,11 @@ As on stock Rivian, this only works where stock Rivian would let you invoke crui
 
 ## Where the stale-speed fix landed
 
-| Line | First shipped in |
+| Line, as named in August 2026 | First shipped in |
 | :---- | :---- |
 | `stg` (general) | `v2026.08.08-56` |
 | `stg-a` (angle harness) | `v2026.08.08-57` |
 
-Both lines carry identical code. It is included in every build published since, so a current `stg` / `stg-a` prebuilt is covered if its version is that **or newer**. Also on the `dev` and `dev-a` development trunks.
-
-In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, so `rel` and `rel-a` have the fix too, as do today's `stg` and `stg-a`.
+Both lines carry identical code. It is included in every build published since, so every current branch has it: `rel`, `stg` and `dev`.
 
 **No safety-layer code was touched.** The fix only changes which number the set speed is restored to, inside a feature you have to switch on. It cannot make the car command a speed you never set - if anything the opposite, since the bug it removes was the car reapplying a speed you had deliberately moved away from.

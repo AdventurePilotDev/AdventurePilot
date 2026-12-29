@@ -2,11 +2,11 @@
 
 **Applies to:** Rivian R1T / R1S **with the angle-steering harness fitted**: the xnor Extreme harness (xnor.shop), made for Gen 1 trucks. This guide calls it the angle harness. On other vehicles, and on Rivians without the harness, none of these controls appear and the car steers with torque steering.
 
-**Where it has landed:** first shipped on the `stg-a` line in `v2026.08.11-59`. From the mid-December 2026 update, `dev` and `dev-a` carry **the same code** and both support the angle harness: see "One branch for every harness" below. It is also on the `stg-a` and `rel-a` lines. It is not on `stg` or `rel`: those lines drive with torque steering only.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. All three work with every harness: see "One branch for every harness" below. Before 29 December 2026, `stg` and `rel` steered with torque only, and the angle harness needed `stg-a` or `rel-a`.
 
-### New in the mid-December 2026 update (dev and dev-a)
+### New in the mid-December 2026 update (on `stg` and `rel` since 29 December 2026)
 
-- **One branch for every harness.** `dev` and `dev-a` are now identical. The car checks at the start of each drive whether the angle harness is fitted and sets itself up to match.
+- **One branch for every harness.** You no longer need an `-a` branch for the angle harness. The car checks at the start of each drive whether the angle harness is fitted and sets itself up to match.
 - **A new wheel icon on the comma 3 / 3X,** drawn like the comma 4's: it turns with the steering wheel, glows green (angle) or blue (torque) while engaged, fades to white when you take over, and dims when disengaged.
 - **A more patient hand-back** from torque to angle steering when you let go of the wheel.
 - **The car steers with what it has learned about itself** (its steer ratio and stiffness), and responds a little sooner into a corner.
@@ -16,7 +16,7 @@
 | :---- | :---- | :---- | :---- |
 | `stg-a` (angle harness) | `stg-a-src` | `17d87aea3`, `77a21378a`, `a29373622`, `aeca4d34a` | `v2026.08.11-59` |
 
-These are the builds it **first** shipped in. In October 2026 the `stg-a` line of that time became today's `rel-a`, and the `dev-a` of that time became today's `stg-a`, so both carry it. It is on `dev` and `dev-a` (the same code since mid-December 2026). It is not on `stg` or `rel`.
+That is the build it **first** shipped in, when the angle harness still had its own line.
 
 ---
 
@@ -189,15 +189,15 @@ Also from the mid-December 2026 update, on angle steering:
 
 ## 7. One branch for every harness
 
-From the mid-December 2026 update, `dev` and `dev-a` carry identical code. You can use either one, with any harness:
+`rel`, `stg` and `dev` each work with any harness. (`dev` since the mid-December 2026 update, `stg` and `rel` since 29 December 2026.) `rel-a`, `stg-a` and `dev-a` are now the same builds as `rel`, `stg` and `dev`, so with the angle harness you can use either name.
 
 | Harness | What the car does |
 | :---- | :---- |
-| comma harness only | Torque steering, exactly as `dev` did before. Stock cruise, unless you turn on openpilot longitudinal (see the update notice). |
+| comma harness only | Torque steering. Stock cruise, unless you turn on openpilot longitudinal (see the update notice). |
 | Longitudinal harness | Torque steering and openpilot longitudinal, as before. |
 | Angle harness (xnor Extreme) | Angle and torque steering with everything in this guide, and openpilot longitudinal: the Extreme harness includes everything the longitudinal harness does. |
 
-Before, `dev-a` would only drive with the angle harness, and on any other truck it fell back to dashcam mode.
+Before, the `-a` branches would only drive with the angle harness, and on any other truck they fell back to dashcam mode.
 
 The car checks for the angle harness at the start of each drive. If the harness does not announce itself in time, that drive runs like a truck without it: torque steering, and **no wheel icon on the comma 3 / 3X**. If the icon is missing on a truck with the angle harness, that is the sign. It has happened in the past when the harness box failed to wake up, and leaving the truck fully off for about 25 minutes cleared it. If it keeps happening, please send the route ID.
 

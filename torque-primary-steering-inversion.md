@@ -1,8 +1,8 @@
 # Torque-Primary Steering (the "inversion")
 
-**Build:** `stg-a` prebuilt `v2026.08.06-48` **Source commit:** `670f76fe9` - "Rivian: xnor torque-primary inversion on the stg-a platform" **Applies to:** Rivian R1T / R1S **fitted with the xnor extreme angle harness**. This build gates on that harness: without it the car is dashcam only and openpilot will not control the vehicle at all.
+**Build:** `stg-a` prebuilt `v2026.08.06-48` **Source commit:** `670f76fe9` - "Rivian: xnor torque-primary inversion on the stg-a platform" **Applies to:** Rivian R1T / R1S **fitted with the xnor extreme angle harness**. This first build gated on that harness: without it the car was dashcam only. Current builds do not (see below).
 
-**Where it has landed:** every line that supports angle steering: `stg-a` (from `v2026.08.06-48`), `rel-a`, and `dev` / `dev-a`. In October 2026 the `stg-a` line of that time became today's `rel-a`. On `stg-a` and `rel-a` the Extreme (angle) harness is required, as above. From the mid-December 2026 update `dev` and `dev-a` carry the same code and check for the harness at the start of each drive: without it the car steers with torque instead of going to dashcam. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md#7-one-branch-for-every-harness). Not on `stg` or `rel`, which steer with torque only.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. It first shipped on `stg-a`, in `v2026.08.06-48`. All three now check for the Extreme (angle) harness at the start of each drive: without it the car steers with torque instead of going to dashcam. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md#7-one-branch-for-every-harness).
 
 > **This page describes the first build, from August 2026.** Later builds added to it: see [Added since this build](#added-since-this-build), and [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md) for how it works today.
 
@@ -68,12 +68,12 @@ This is a change to how the car is steered. Treat the first drives as a shakedow
 
 ## Added since this build
 
-The first build had these gaps. Both were closed in `v2026.08.11-59`, so every current `stg-a`, `rel-a`, `dev` and `dev-a` build has them:
+The first build had these gaps. Both were closed in `v2026.08.11-59`, so every current `rel`, `stg` and `dev` build has them:
 
 - **The "Take Control" warning in angle mode.** The first build gave no on-screen prompt when a corner was tighter than the angle channel could deliver.
 - **The controls for choosing how the car steers:** the angle steering switch, the on-screen wheel tap and the always-torque speed.
 
-On `dev` and `dev-a`, the mid-December 2026 update also made the hand-back to angle steering more patient, and changed the wheel icon on the comma 3 / 3X. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md).
+The mid-December 2026 update also made the hand-back to angle steering more patient, and changed the wheel icon on the comma 3 / 3X. See [Rivian Angle / Torque Steering](rivian-angle-torque-steering.md).
 
 ---
 

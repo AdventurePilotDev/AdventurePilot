@@ -2,7 +2,7 @@
 
 **Applies to:** Rivian R1T / R1S on torque steering: the comma harness or the longitudinal harness, without the xnor Extreme (angle) harness. Hidden on trucks that have it.
 
-**Where it has landed:** `dev` and `dev-a`, from 20 December 2026. It is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 20 December 2026, and on `stg` and `rel` since 29 December 2026.
 
 **Menu location:** turn on **Show Advanced Controls** first, then:
 - comma 3 / 3X: **Settings > Steering > Rivian: Steering Tune**.

@@ -2,15 +2,15 @@
 
 Lane Centering keeps the car in the middle of the two painted lines, instead of letting it settle wherever the driving model happens to put it. It is a small, continuous trim on top of normal steering, not a separate steering mode, and it is eased in and out rather than switched on and off. Done properly you should not be able to feel it working - the car simply sits straighter in its lane.
 
-**Where it has landed:** Lane Centering itself is in the `stg` and `stg-a` prebuilts and on the `dev` and `dev-a` development trunks. The October 2026 updates below - **bends**, **stepping aside while you steer**, **One-Line Mode**, centering in **narrow lanes**, and the One-Line Mode display - are on `dev` and `dev-a` only so far. None of it is on `rel` / `rel-a`. It works on any car, but everything measured so far was measured on a Rivian R1S. It is **off by default**, and so is One-Line Mode.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. The October 2026 updates below - **bends**, **stepping aside while you steer**, **One-Line Mode**, centering in **narrow lanes**, and the One-Line Mode display - reached `stg` and `rel` on 29 December 2026, and Lane Centering itself is new on `rel` from that date. It works on any car, but everything measured so far was measured on a Rivian R1S. It is **off by default**, and so is One-Line Mode.
 
-### New in the late October 2026 update (dev and dev-a)
+### New in the late October 2026 update
 
 - **Bends.** The driving model tends to cut corners, drifting toward the edge line on a right-hand bend and toward the center line on a left-hand one. Lane Centering now brings the car back toward the middle in bends, gently. See [In bends](#in-bends). This work draws on **Lane Guard** by Gerrylum and lukasloetkolben - see [Credits](#credits).
 - **It steps aside while you steer.** While your hands are moving the wheel Lane Centering does nothing, and it waits one second after you let go. Wherever you put the car is where it goes.
 - **One-Line Mode at its limit shows amber, not red.** On town streets it reaches its gentle ceiling routinely, and that is not a warning. Red now only means two-line centering has hit a limit.
 
-### New in the October 2026 update (dev and dev-a)
+### New in the October 2026 update
 
 - **One-Line Mode** (optional, off by default). On roads where only one lane line is clearly visible - an on-ramp with a faded edge line, a town street with a center line and a bare curb - Lane Centering used to do nothing at all. With One-Line Mode on, it keeps the car from sitting too close to the line it can see. See [One-Line Mode](#one-line-mode).
 - **Narrow lanes.** Lane Centering now keeps working in lanes down to **2.3 m** wide when both lines are clear. Before, anything under 2.6 m was rejected, so on narrow country and town roads the readout went gray even though both lines were plainly visible.
@@ -51,7 +51,7 @@ Those figures are for straight roads and gentle bends. When the model is cutting
 1. On a comma 3 / 3X, open **Settings > Steering**. On a comma 4, use Sunnylink (below): these settings are not in the comma 4's own menus.
 2. Turn on **Lane Centering**.
 
-   **Lane Centering and Blendful are now either/or** (from the mid-December 2026 update, `dev` and `dev-a`). Blendful (Settings > Models) also nudges the car toward the middle of the lane, and running both double-corrects. Turning one on turns the other off, on the device and in Sunnylink. If both are on when the device starts (for example after restoring a backup), Blendful is kept and Lane Centering is turned off.
+   **Lane Centering and Blendful are now either/or** (from the mid-December 2026 update). Blendful (Settings > Models) also nudges the car toward the middle of the lane, and running both double-corrects. Turning one on turns the other off, on the device and in Sunnylink. If both are on when the device starts (for example after restoring a backup), Blendful is kept and Lane Centering is turned off.
 3. The adjustments live behind **Customize Lane Centering**, which becomes available once the feature is on. **One-Line Mode** is in the same menu; its two distance settings appear once it is turned on.
 
 The same settings appear in Sunnylink under **Steering**, in their own **Lane Centering** section, with the adjustments in a **Lane Centering Settings** sub-panel.
@@ -303,7 +303,7 @@ Using both at once means two settings fighting over the same thing. Pick one. If
 - **It was better before the update.** Check the two numbers. An update keeps whatever your device already had, so a device that has been through several builds may still be on 30% strength and a 4 cm tolerance.
 - **The car now sits off center the other way.** Expected on some roads and some models - the lane-line reading is slightly biased. Dial a small **Position in Lane** value the opposite way and see whether it holds on a different road too.
 - **The readout flickers between states.** It should not - the text settles twice a second on purpose. Rapid flicker of the *bar* is normal and is the lane lines dropping in and out for a few frames at a time.
-- **There is no One-Line Mode in the menu.** It is only on `dev` and `dev-a` so far. On a prebuilt, check which branch you are on under **Settings > Software**.
+- **There is no One-Line Mode in the menu.** The build is too old. Check the version under **Settings > Software**: you need `rel` 2027.001.000 or later, or `stg` or `dev` 2026.12.20-114 or later.
 - **The bar is light blue and says "one line" on a road with two clear lines.** The driving model is not sure of one of the lines, even if it looks fine to you. Worth reporting with the route and time.
 - **The car moved towards the one visible line.** It should never do that. Please report it with the route and time.
 - **The bar flashes red in bends.** Normal in small amounts: the model is cutting the corner and the push has reached its bend limit. If it is constant, or the car feels tugged, report the route and time.

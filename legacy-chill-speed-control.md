@@ -6,8 +6,8 @@ xnor.shop; a Gen 1 truck can also use it on the comma harness, with **sunnypilot
 (Alpha)** turned on. On cars where the car's own cruise control manages the speed, the setting is grayed
 out or hidden.
 
-**Where it has landed:** `dev` and `dev-a`, from 5 December 2026. It is not on `stg` / `stg-a` or
-`rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 5 December 2026,
+and on `stg` and `rel` since 29 December 2026.
 
 ---
 

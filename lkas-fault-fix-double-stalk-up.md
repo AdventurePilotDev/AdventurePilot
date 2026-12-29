@@ -2,18 +2,20 @@
 
 **Applies to:** Rivian R1T / R1S. The shared half of the fix benefits every sunnypilot car.
 
-**Where it has landed:**
+**Where it has landed:** every current branch, `rel`, `stg` and `dev`, has the complete fix, both halves (see "Two halves" below).
+
+The first half first shipped in August 2026, in these builds:
 
 | Line | Source branch | Commit | First shipped in |
 | :---- | :---- | :---- | :---- |
 | `stg-a` (angle harness) | `stg-a-src` | `3cb72baa1` | `v2026.08.06-49` |
 | `stg` (general) | `stg-src` | `6b655f6b0` | `v2026.08.06-51` |
 
-Those are the builds the fix **first** appeared in, not the ones to flash. In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, and the `dev` and `dev-a` of that time became today's `stg` and `stg-a`. The table names the lines as they were then. It is included in every build published since, so any current `stg` or `stg-a` prebuilt already has it. If you are checking whether your device is covered, the question is whether your build is that version **or newer**.
+Those are the builds the fix **first** appeared in, not the ones to flash, and the table names the lines as they were then. The second half reached `rel` on 29 December 2026. If you are checking whether your device is covered, `rel` needs to be version 2027.001.000 **or newer**.
 
-The `stg` version is a port of the same fix, not a different one: the safety code is identical on both lines. Only the test needed adapting, because `stg` does not carry the angle-steering work that the `stg-a` test relies on.
+The `stg` version is a port of the same fix, not a different one: the safety code is identical on both lines. Only the test needed adapting, because `stg` did not carry the angle-steering work at the time, and the `stg-a` test relies on it.
 
-**Carries the complete fix, both halves:** `dev`, `dev-a`, and today's `stg` and `stg-a`. `rel` and `rel-a` carry the first half only (see "One half or both" below). The shared parts are additionally proposed upstream as sunnypilot/opendbc draft PR #493, which is their proper long-term home.
+The shared parts are additionally proposed upstream as sunnypilot/opendbc draft PR #493, which is their proper long-term home.
 
 ---
 
@@ -64,7 +66,7 @@ Two small, targeted fixes:
 - **Clear the stale counter on disengage.** When MADS exits, the mismatch counter is now reset, so a saturated count can never carry over and kill the next engagement on its first tick.  
 - **Stop the two sides disagreeing in the first place.** The panda now only treats a stalk-up as a MADS toggle when stock cruise is **not** already engaged - matching how the software interprets the same input. While cruise is engaged, lateral is already granted through the normal path, so **no capability is lost**; the two state machines simply can no longer drift apart at step 1.
 
-And, on `dev` and `dev-a` only, a third:
+And a third, added in September 2026:
 
 - **Clear the stale counter when you ask to engage, too.** Resetting only on the way out covers a re-engage that arrives *after* the watchdog has fired. It does nothing for one that arrives *before* it, in the second or two while the counter is still climbing - and that ordering is the worse of the two. Asking to engage now clears the count as well, so every engagement starts with a full grace window however it is timed.
 
@@ -74,7 +76,7 @@ All of these changes are in the panda safety layer, so they deserve a direct ans
 
 - The stalk change makes the panda grant lateral control in **fewer** circumstances, not more.  
 - The counter reset happens **inside the disengage path** - after control has already been dropped. It does not extend any window in which control stays allowed. If a genuine mismatch persists, the watchdog simply re-accumulates and exits again exactly as before. It is stale-state cleanup, not a tolerance window.  
-- The third change, on `dev` and `dev-a`, clears the same counter when the driver asks to engage. Being straightforward about it: this is the one that does affect timing, because a fresh request restarts the watchdog's three-second count. It never grants control - only the normal engage path does that - and it cannot hold control through a brake, because the brake and cruise-off exits are checked immediately afterwards in the same pass and still fire. If the software genuinely is not engaged, the count simply builds again from zero and the watchdog withdraws steering as it always did. It mirrors a reset the upstream code already performs on the equivalent counter for cruise.
+- The third change clears the same counter when the driver asks to engage. Being straightforward about it: this is the one that does affect timing, because a fresh request restarts the watchdog's three-second count. It never grants control - only the normal engage path does that - and it cannot hold control through a brake, because the brake and cruise-off exits are checked immediately afterwards in the same pass and still fire. If the software genuinely is not engaged, the count simply builds again from zero and the watchdog withdraws steering as it always did. It mirrors a reset the upstream code already performs on the equivalent counter for cruise.
 
 ---
 
@@ -93,11 +95,11 @@ Mostly, you will notice **nothing** - which is the point. Specifically:
 Two things worth knowing:
 
 - **The counter fixes are in shared code**, not Rivian-specific. They live in the common sunnypilot MADS module, so they apply to every supported brand. That is appropriate - it is the same bug for all of them - but they are not Rivian-only changes. Only the stalk gate is Rivian-specific.  
-- **One half or both, depending on your line.** The fault chain proven in the log is closed on every line listed at the top. But the stale counter can strand steering in two different ways, depending on whether your re-engage lands *after* the watchdog fires or *before* it:
-  - `rel` and `rel-a` (the `stg` and `stg-a` of August 2026) close the *after* case. This is the one captured frame-by-frame in the log, and it is the one that latches the permanent EPAS fault.
-  - `dev`, `dev-a`, `stg` and `stg-a` close **both**. The *before* case was found later, on a separate drive, and it fails differently: instead of a steering fault it leaves the panda with steering switched off while the software still believes it is on, which ends about two seconds later in a red **"Controls Mismatch: Lateral"**. If you have seen that alert after working the stalk, this is the likely cause.
+- **Two halves.** The stale counter can strand steering in two different ways, depending on whether your re-engage lands *after* the watchdog fires or *before* it:
+  - The first half closes the *after* case. This is the one captured frame-by-frame in the log, and it is the one that latches the permanent EPAS fault.
+  - The second half closes the *before* case. It was found later, on a separate drive, and it fails differently: instead of a steering fault it leaves the panda with steering switched off while the software still believes it is on, which ends about two seconds later in a red **"Controls Mismatch: Lateral"**. If you have seen that alert after working the stalk, this is the likely cause.
   
-  Full coverage arrives on `rel` and `rel-a` when the second half is promoted to them.
+  Every current branch has both. A `rel` build from before 29 December 2026 has the first half only.
 
 ---
 

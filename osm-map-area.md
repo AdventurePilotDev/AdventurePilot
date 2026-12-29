@@ -6,7 +6,7 @@ Until now the offline maps came a whole country or US state at a time. That can 
 
 **comma 4:** Map Area is not in the comma 4's menus or in Sunnylink, so it cannot be set there yet.
 
-**Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since the mid-December 2026 update, and on `stg` and `rel` since 29 December 2026.
 
 ---
 

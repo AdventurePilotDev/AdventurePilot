@@ -4,7 +4,7 @@
 
 Following Distance Offset lets you nudge how far back the car follows a moving vehicle in front, without giving up the driving personality you like. Pick Aggressive, Standard or Relaxed as usual, then move the gap a little closer or a little further to taste.
 
-**Where it has landed:** the `dev` and `dev-a` development trunks. Not in the `stg` or `rel` prebuilts yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. It reached `stg` and `rel` on 29 December 2026.
 
 ---
 

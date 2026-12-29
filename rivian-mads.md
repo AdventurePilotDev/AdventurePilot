@@ -8,7 +8,7 @@ MADS (Modular Assistive Driving System) runs lane centering independently of cru
 
 ## Use enhanced Rivian MADS
 
-**New in the October 2026 update, on `dev` and `dev-a`.** Settings -> Steering -> Customize MADS -> **Use enhanced Rivian MADS**. Also in Sunnylink on the Steering page, which is the only place to set it on a comma 4. Rivian only; other brands never see it.
+**New in the October 2026 update, and on `stg` and `rel` since 29 December 2026.** Settings -> Steering -> Customize MADS -> **Use enhanced Rivian MADS**. Also in Sunnylink on the Steering page, which is the only place to set it on a comma 4. Rivian only; other brands never see it.
 
 Everything AdventurePilot adds to MADS on a Rivian is now behind this one switch:
 
@@ -92,7 +92,7 @@ Below the set speed, engaging MADS **with the stalk alone** is refused, silently
 
 ## Engaging when openpilot cannot
 
-**From the 20 December 2026 update, on `dev` and `dev-a`.** If you press the stalk down to engage while openpilot cannot (for example with the seatbelt unlatched), you see the reason, and steering stays off until you engage again. Before, fixing the cause while driving could end in a red "Controls Mismatch" screen a couple of seconds later.
+**From the 20 December 2026 update.** If you press the stalk down to engage while openpilot cannot (for example with the seatbelt unlatched), you see the reason, and steering stays off until you engage again. Before, fixing the cause while driving could end in a red "Controls Mismatch" screen a couple of seconds later.
 
 ---
 
@@ -108,22 +108,20 @@ Under the hood: reverse detection and the Rivian disengage request used to land 
 
 ## Where these have landed
 
+**Everything in this guide is on every current branch: `rel`, `stg` and `dev`.**
+
+The two older changes first shipped in August 2026, in these builds:
+
 | Change | `stg` (general) | `stg-a` (angle harness) |
 | :---- | :---- | :---- |
 | Reverse fully disengages MADS | `v2026.08.07-52` | `v2026.08.07-53` |
 | Minimum speed to engage | `v2026.08.07-54` | `v2026.08.07-55` |
-| Use enhanced Rivian MADS setting | not yet | not yet |
-| Park or Reverse with the brake held switches MADS off in Pause | not yet | not yet |
 
-**October 2026 update:** the **Use enhanced Rivian MADS** setting and the Park/Reverse-with-brake fix are on the `dev` and `dev-a` development trunks only. They are not in any `stg` / `stg-a` prebuilt yet. Everything else in the table above is on `dev` and `dev-a` too.
+The **Use enhanced Rivian MADS** setting and the Park/Reverse-with-brake fix came to `dev` in the October 2026 update, and the change to engaging when openpilot cannot on 20 December 2026. All three reached `stg` and `rel` on 29 December 2026.
 
-Both lines carry byte-identical code for both changes. Each pair of commits is the change itself plus its regression tests. These are the builds each change **first** shipped in; every build published since includes them, so any current `stg` / `stg-a` prebuilt is covered. The question for your device is whether its build is that version **or newer**.
+Both lines carried byte-identical code for both August changes. Each pair of commits is the change itself plus its regression tests. Every build published since includes them.
 
-Three-mode brake-pedal support is part of the same body of Rivian MADS work on these lines.
-
-**Also on** the `dev` and `dev-a` development trunks, which carry the same code.
-
-In October 2026 the `stg` and `stg-a` lines of that time became today's `rel` and `rel-a`, so `rel` and `rel-a` have Reverse fully disengaging MADS and the minimum speed to engage. The enhanced Rivian MADS setting and the Park/Reverse-with-brake fix came later and are on `dev` and `dev-a` only.
+Three-mode brake-pedal support is part of the same body of Rivian MADS work.
 
 ---
 

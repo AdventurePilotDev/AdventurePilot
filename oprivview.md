@@ -6,7 +6,7 @@ OPRivView is an Android app that shows your comma device's driving screen live o
 
 **It only watches.** Nothing in the app changes how the car drives or any setting on the comma.
 
-**Where it has landed:** the device side is on the `dev` and `dev-a` development trunks. It is not in the `stg` or `rel` prebuilts yet. It is off by default.
+**Where it has landed:** the device side is on every current branch: `rel`, `stg` and `dev`. It reached `stg` and `rel` on 29 December 2026. It is off by default.
 
 ---
 
@@ -23,7 +23,7 @@ If the app proves successful, the APK work may eventually move into AdventurePil
 
 ## What you need
 
-- A comma 3X or comma four on `dev` or `dev-a`.
+- A comma 3X or comma four on a current `rel`, `stg` or `dev` build.
 - An Android device on Android 7.0 or later: a phone, a tablet, a head unit or an EV Play Max. There is no iPhone version yet, and it does not run through Android Auto or Apple CarPlay.
 - One Wi-Fi network for both. The comma and the Android device must be on the same one.
 
@@ -100,14 +100,14 @@ separate project, not part of AdventurePilot: report problems with it on [its ow
 
 ## If something is not working
 
-- **There is no opview Screen Streaming switch.** Turn on **Show Advanced Controls** first. If it is still missing, check you are on `dev` or `dev-a` under **Settings > Software**, then reboot.
+- **There is no opview Screen Streaming switch.** Turn on **Show Advanced Controls** first. If it is still missing, check that AdventurePilot is up to date under **Settings > Software**, then reboot.
 - **The app is stuck searching for the comma.** Check both are on the same network, that the setting is on, and that the car has been turned on since you turned it on. Then try entering the comma's IP address.
 - **Connected but no picture.** The picture only appears while the car is on. Wait a few seconds after starting it.
 - **No lane centering readout.** Turn on **Lane Centering** on the comma. The readout only shows while openpilot is steering.
 - **Remote joystick stopped working.** Turn this setting off.
 - **OP WebView cannot connect.** Use current Chrome and allow local network access when asked. If you said no, allow it
-  again in the site's settings in Chrome. Check you are on `dev` or `dev-a` from 31 October 2026 or later: earlier builds
-  refuse browser connections.
+  again in the site's settings in Chrome. Check that AdventurePilot is up to date: builds from before
+  31 October 2026 refuse browser connections.
 
 For anything else about the app, see the [troubleshooting table in the user guide](https://github.com/Geomglot/opview/blob/rivian-support/docs/USER_GUIDE.md#troubleshooting).
 

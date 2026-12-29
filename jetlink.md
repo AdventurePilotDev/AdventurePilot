@@ -2,7 +2,7 @@
 
 **Applies to:** any car AdventurePilot supports, on a **comma 3X or comma 4**.
 
-**Where it has landed:** `dev` and `dev-a`, from 5 December 2026; updated to Jetlink v0.11.1 on 20 December 2026. From the mid-December 2026 update the two carry the same code and work with any harness. It first appeared on the experimental branches `devj` and `devj-a` on 17 November 2026; you no longer need those. Jetlink is **not** on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 5 December 2026, and on `stg` and `rel` since 29 December 2026. All three have Jetlink v0.11.1 and work with any harness. It first appeared on the experimental branches `devj` and `devj-a` on 17 November 2026; you no longer need those.
 
 > **Experimental.** Jetlink is off unless you turn it on, and it is still an early feature on AdventurePilot. Jetlink itself is already used on other openpilot forks, and when the AdventurePilot version was tried on a comma with a Mac, the big model ran at full speed for several sessions of a few minutes each. Only use it if you are comfortable being an early tester, and be ready to take over at any time.
 
@@ -55,7 +55,7 @@ Do the setup with the car parked and both devices online. The cables guide is al
 
 ## Setting it up on the comma
 
-1. **Install the branch.** Change the comma's software branch to `dev` or `dev-a`. From the mid-December 2026 update the two carry the same code and work with any harness. Both are prebuilt, so the first start does not need to build anything.
+1. **Install or update AdventurePilot.** Jetlink is on `rel`, `stg` and `dev`, so if you are already on one of them, just make sure it is up to date (`rel` 2027.001.000 or later, `stg` or `dev` 2026.12.20-114 or later). All three work with any harness and are prebuilt, so the first start does not need to build anything.
 2. **Reboot the comma once more** after it finishes, so that the new Jetlink setting appears.
 3. **Turn Jetlink on**, with the car parked:
    - **On the device:** **Settings > Models > Jetlink**. Tap to step through **Off**, **USB** and **iOS**.
@@ -103,5 +103,5 @@ The small model always drives first. When the big model is ready, the comma tell
 
 ### Help
 
-- Jetlink's own [troubleshooting guide](https://github.com/zoompilot/jetlink/blob/main/docs/troubleshooting.md) and [daily use guide](https://github.com/zoompilot/jetlink/blob/main/docs/using-jetlink.md) apply here too. Where they mention zoompilot's or StarPilot's branches, read `dev` or `dev-a`.
+- Jetlink's own [troubleshooting guide](https://github.com/zoompilot/jetlink/blob/main/docs/troubleshooting.md) and [daily use guide](https://github.com/zoompilot/jetlink/blob/main/docs/using-jetlink.md) apply here too. Where they mention zoompilot's or StarPilot's branches, read `rel`, `stg` or `dev`.
 - When reporting a problem, include your computer or phone, the comma model, the driving model, the exact alert, and when it happened.

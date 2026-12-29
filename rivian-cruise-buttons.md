@@ -4,7 +4,7 @@
 
 Two changes to the steering-wheel speed buttons (right click = faster, left click = slower).
 
-**Where it has landed:** `dev` and `dev-a`, from the mid-December 2026 update. Not on `stg` / `stg-a` or `rel` / `rel-a` yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since the mid-December 2026 update, and on `stg` and `rel` since 29 December 2026.
 
 ---
 

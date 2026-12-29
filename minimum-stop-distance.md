@@ -4,7 +4,7 @@
 
 Minimum Stop Distance lets the car stop closer behind a stopped vehicle in slow traffic. As standard, sunnypilot stops 6.0 m (about 20 ft) short of the car in front, which can feel like a lot in town queues. This setting brings that down to as little as 4.5 m (about 15 ft).
 
-**Where it has landed:** the `dev` and `dev-a` development trunks. Not in the `stg` or `rel` prebuilts yet.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. It reached `stg` and `rel` on 29 December 2026.
 
 ---
 

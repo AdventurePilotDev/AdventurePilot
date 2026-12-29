@@ -7,6 +7,22 @@ never merged into them. It exists only to hold plain-English guides, FAQs, and
 how-to notes for people driving with AdventurePilot, kept separate from the
 source tree so the docs can change without touching a code branch.
 
+## Which branch has what
+
+Since 29 December 2026 the three branches, `rel`, `stg` and `dev`, carry the same features, and each one works
+with every Rivian harness. Everything in these guides is on all three.
+
+| Branch | First version with everything here |
+| :---- | :---- |
+| `rel` | 2027.001.000 |
+| `stg` | 2026.12.20-114 |
+| `dev` | 2026.12.20-114 |
+
+`rel-a`, `stg-a` and `dev-a` used to be separate builds for the xnor Extreme (angle) harness. Today they are
+the same builds as `rel`, `stg` and `dev`, so you no longer need an `-a` branch for that harness.
+
+New features reach `dev` first, so `dev` will move ahead again. Each guide says where its feature has landed.
+
 ## Guides
 
 ### Rivian: steering
@@ -46,6 +62,8 @@ source tree so the docs can change without touching a code branch.
 
 ### Update notices, newest first
 
+These were written when each update reached `dev` and `dev-a`. Everything in them is now on `stg` and `rel` too.
+
 - [AdventurePilot dev and dev-a: what's new (20 December 2026)](notice-dev-update-2026-12-20.md)
 - [AdventurePilot dev and dev-a: what's new (17 December 2026)](notice-dev-update-2026-12-17.md)
 - [AdventurePilot dev and dev-a: what's new (mid-December 2026)](notice-dev-update-2026-12-unified.md)
@@ -56,11 +74,11 @@ source tree so the docs can change without touching a code branch.
 
 | Harness | Steering | Speed |
 | :---- | :---- | :---- |
-| comma harness | Torque | The truck's own cruise. On `dev` / `dev-a` a Gen 1 truck can turn on sunnypilot Longitudinal Control (Alpha). |
+| comma harness | Torque | The truck's own cruise. A Gen 1 truck can turn on sunnypilot Longitudinal Control (Alpha). |
 | xnor longitudinal harness | Torque | openpilot, with sunnypilot Longitudinal Control (Alpha) on |
 | xnor Extreme (angle) harness, Gen 1 | Angle and torque | openpilot, with sunnypilot Longitudinal Control (Alpha) on |
 
-On `stg-a` and `rel-a` the Extreme harness is required. On `stg` and `rel` every harness steers with torque.
+Every branch works with all three harnesses. The truck checks which one is fitted at the start of each drive.
 
 ## Layout
 
