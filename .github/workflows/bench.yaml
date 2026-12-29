@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: 'source branch (upcoming/dev, upcoming/dev-a, ...); its -pre prebuilt is benched'
+        description: 'source branch (upcoming/dev, ...); its -pre prebuilt is benched'
         required: true
       sha:
         description: 'full source commit the prebuilt was built from (statuses are posted here)'
@@ -46,7 +46,7 @@ jobs:
           set -eu
           case "$BR" in upcoming/*) ;; *) echo "not an upcoming branch: $BR"; exit 1;; esac
           echo "$SHA" | grep -qE '^[0-9a-f]{40}$' || { echo "bad sha: $SHA"; exit 1; }
-          ctx="angle stock long"; case "$BR" in *-a) ;; *) ctx="$ctx stock-alpha";; esac; ctx="$ctx jetlink"
+          ctx="angle stock long stock-alpha jetlink"
           echo "CONTEXTS=$ctx" >> "$GITHUB_ENV"
           for c in $ctx; do
             curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
