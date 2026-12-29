@@ -18,7 +18,7 @@ import tempfile
 from typing import Any
 import numpy as np
 
-from openpilot.sunnypilot.modeld_v2.helpers import ALIGNMENT, Blob, PlainJit, flatten, patch_fetch_fw, write_bundle
+from openpilot.sunnypilot.modeld_v2.helpers import ALIGNMENT, Blob, PlainJit, captured_parts, flatten, patch_fetch_fw, with_linear, write_bundle
 from openpilot.sunnypilot.modeld_v2.plain_artifact_compiler import capture_frame
 
 
@@ -150,8 +150,25 @@ def lower_and_compile(linear):
   raise ImportError("tinygrad has no lower_and_compile")
 
 
+def lower(jit) -> None:
+  """compile the loaded capture for this machine's device, as commaai's modeld retargets the chestnut model"""
+  jit.captured = with_linear(jit.captured, lower_and_compile(captured_parts(jit.captured)[0]))
+
+
+def load_upstream(path: str) -> dict:
+  """commaai's precompiled model: a pickle up to their 2026-12-23 tinygrad bump, safetensors (jit_save) after it. Whichever this tinygrad reads."""
+  helpers = importlib.import_module("examples.openpilot.helpers")
+  if not hasattr(helpers, "load_artifact"):
+    return helpers.load_pickle(path, out_of_band=True)
+  artifact = helpers.load_artifact(path)  # the specs come back through json: lists where the pickle had tuples
+  for key in ("input_specs", "output_specs"):
+    if key in artifact:
+      artifact[key] = {name: (tuple(shape), dtype, device) for name, (shape, dtype, device) in artifact[key].items()}
+  return artifact
+
+
 def submit_kernels(jit) -> tuple:
-  info = jit.captured._linear.src[0].without_after.arg
+  info = captured_parts(jit.captured)[0].src[0].without_after.arg
   return (info.hcq if hasattr(info, "hcq") else info.aux).kernels
 
 
@@ -162,9 +179,10 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
   from tinygrad.engine.jit import _prepare_jit_inputs
   from tinygrad.helpers import unwrap
   from tinygrad.uop.ops import Ops
-  submit = jit.captured._linear.src[0].without_after
-  kernels, topo = submit_kernels(jit), list(jit.captured._linear.toposort(enter_calls=True))
-  externs = dict(enumerate(getattr(jit.captured, "_externs", ()), len(_prepare_jit_inputs((), kwargs)[0])))
+  linear, held, _, names, _ = captured_parts(jit.captured)
+  submit = linear.src[0].without_after
+  kernels, topo = submit_kernels(jit), list(linear.toposort(enter_calls=True))
+  externs = dict(enumerate(held, len(_prepare_jit_inputs((), kwargs)[0])))
   buffer = lambda b: _buffer(externs.get(b.arg.slot, b) if b.op.name == "EXTERN" else b)  # noqa: E731
   allocs = {str(name): u for u in topo if u.op is Ops.ALLOC and (name := getattr(u, "tag", None) or u.arg.name) is not None}
   (commands, patched), kernargs = _patched(allocs["cmdbuf_compute_0"], topo), allocs["kernargs_compute_0"]
@@ -222,7 +240,6 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
     written |= {args[i]["buffer"] for i in outs if "buffer" in args[i]}
 
   assert all(buffer(b) is not None for b, i in buffers.items() if i in needs_init), "a kernel reads a scratch before any kernel writes it"
-  names = list(jit.captured.expected_names)
   inputs = [{"slot": slot, "name": names[slot] if slot < len(names) else None, "dtype": repr(u.dtype), "numel": int(u.max_numel()), "device": u.device}
             for slot, u in enumerate(_prepare_jit_inputs((), kwargs)[0])]
   header = {"input_names": names, "calls": calls, "returns": {"kind": "NoneType", "tensors": []}, "inputs": inputs,
@@ -237,15 +254,15 @@ def convert(jit, kwargs: dict, frame: dict, target) -> tuple[dict, memoryview]:
 
 def main():
   parser = argparse.ArgumentParser(description="Convert commaai's precompiled chestnut driving model into a plain tinygrad artifact")
-  parser.add_argument("pkl", help="big_driving_tinygrad.pkl")
+  parser.add_argument("pkl", help="big_driving_tinygrad.pkl, or .safetensors from commaai's 2026-12-23 tinygrad bump on")
   parser.add_argument("output")
   args = parser.parse_args()
 
   patch_fetch_fw()
-  from examples.openpilot.helpers import allocate_inputs, load_pickle
+  from examples.openpilot.helpers import allocate_inputs
   from tinygrad import Device, Tensor
-  artifact = load_pickle(args.pkl, out_of_band=True)
-  artifact["run"].captured._linear = lower_and_compile(artifact["run"].captured._linear)
+  artifact = load_upstream(args.pkl)
+  lower(artifact["run"])
   rng = np.random.default_rng(7)
 
   def initialize(arrays: dict):

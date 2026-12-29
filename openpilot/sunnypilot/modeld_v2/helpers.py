@@ -212,6 +212,32 @@ def _write_cache(path: str, jits: dict, device_map: dict | None, extra: str = ""
 # The boot cache is keyed on the tinygrad source, so it rebuilds itself. Only a change in how the device runs kernel binaries needs a recompile.
 # Honestly, I would just have your clanker try it because you likely have zero idea what you are looking at lol..
 
+def captured_parts(captured) -> tuple:
+  """(linear, held storage linked after the inputs, input count, input names, returned object) of a TinyJit's capture.
+  Up to tinygrad 611a8f6 the capture is a CapturedJit; upstream's 2026-12 JIT rewrite (commaai pins it from de04bef) made it
+  SINK(linear, the inputs as views of their slots with the names as arg, SINK(held storage), the return)."""
+  if hasattr(captured, "_linear"):
+    return captured._linear, tuple(getattr(captured, "_externs", ())), len(captured.expected_input_info), list(captured.expected_names), captured.ret
+  import tinygrad.engine.jit as jit
+  linear, expected, held, ret = captured.src
+  return linear, tuple(held.src), len(expected.src), list(expected.arg), jit._uop_to_ret(ret)
+
+
+def with_linear(captured, linear):
+  """the capture with its linear replaced, e.g. lowered for this machine's device"""
+  if hasattr(captured, "_linear"):
+    captured._linear = linear
+    return captured
+  return captured.replace(src=(linear, *captured.src[1:]))
+
+
+def prepare_jit_inputs(args, kwargs) -> tuple[list, dict, list]:
+  """(input uops, variable values, input names), as TinyJit binds a call"""
+  import tinygrad.engine.jit as jit
+  input_uops, var_vals, names = jit._prepare_jit_inputs(args, kwargs)[:3]
+  return input_uops, var_vals, list(names.arg) if hasattr(names, "op") else names
+
+
 def _dtype(text: str):
   from tinygrad.dtype import dtypes
   return eval(text, {"__builtins__": {}}, {"dtypes": dtypes})
@@ -290,20 +316,30 @@ class _Jit:
   def __init__(self, captured, input_names: list, buffers: list):
     self.captured, self.input_names, self.buffers = captured, input_names, buffers
 
+  def _run(self, input_uops, var_vals):
+    if hasattr(self.captured, "_linear"):  # a CapturedJit runs itself
+      return self.captured(input_uops, var_vals)
+    if (runner := self.__dict__.get("_runner")) is None:  # a SINK capture runs through a function-less TinyJit, which keeps the linked linear
+      import tinygrad.engine.jit as jit
+      runner = self._runner = jit._TinyJit(None, captured=self.captured)
+    return runner.run(input_uops, var_vals)
+
+  def __getstate__(self):  # the boot cache pickles the capture, never the linked runner
+    return {k: v for k, v in self.__dict__.items() if k != "_runner"}
+
   def __call__(self, *args, **kwargs):
-    import tinygrad.engine.jit as jit
     from tinygrad.uop.ops import Ops
     # same names, no variables: the binding is the tensors' own uops, without _prepare_jit_inputs' graph rewrites
     if not args and self.__dict__.get("_names") == sorted(kwargs):
       tensors = _input_tensors(kwargs)
       if all(t.uop.is_realized for t in tensors):
-        return self.captured([t.uop.src[0] if t.uop.op is Ops.UNSHARD else t.uop for t in tensors], {})
-    input_uops, var_vals, names, _ = jit._prepare_jit_inputs(args, kwargs)
+        return self._run([t.uop.src[0] if t.uop.op is Ops.UNSHARD else t.uop for t in tensors], {})
+    input_uops, var_vals, names = prepare_jit_inputs(args, kwargs)
     if names != self.input_names:
       raise ValueError(f"expected inputs {self.input_names}, got {names}")
     if not args and not var_vals:
       self._names = sorted(kwargs)
-    return self.captured(input_uops, var_vals)
+    return self._run(input_uops, var_vals)
 
 
 class PlainJit(_Jit):
@@ -345,8 +381,11 @@ class PlainJit(_Jit):
 
     returned = [Tensor(argument(t)).reshape(tuple(t["shape"])) for t in header["returns"]["tensors"]]
     ret = {"NoneType": None, "Tensor": returned[0] if returned else None, "tuple": tuple(returned), "list": returned}[header["returns"]["kind"]]
-    captured_args: tuple[Any, ...] = (ret, linear, header["input_names"], []) if takes_inputs else (ret, linear, (), header["input_names"], [], {})
-    captured = jit.CapturedJit(*captured_args)
+    if hasattr(jit, "CapturedJit"):
+      captured_args: tuple[Any, ...] = (ret, linear, header["input_names"], []) if takes_inputs else (ret, linear, (), header["input_names"], [], {})
+      captured = jit.CapturedJit(*captured_args)
+    else:  # no held storage: every buffer is already a real one in the linear
+      captured = UOp.sink(linear, UOp.sink(arg=tuple(header["input_names"])), UOp.sink(), jit._ret_to_uop(ret), arg=())
     super().__init__(captured, header["input_names"], buffers)
 
     if not verify or not (check := header.get("check")):

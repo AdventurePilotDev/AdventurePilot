@@ -12,7 +12,7 @@ from unittest import mock
 
 import numpy as np
 
-from openpilot.sunnypilot.modeld_v2.helpers import Blob, flatten
+from openpilot.sunnypilot.modeld_v2.helpers import Blob, captured_parts, flatten
 
 # Compile time only/ see discountchubbs 4 assistance: turns a captured TinyJit into plain data that helpers.load_model rebuilds. It reads internals of the
 # tinygrad that compiles the model, so a tinygrad bump that breaks it blocks new builds, never loading already built models.
@@ -55,7 +55,8 @@ def serialize_jit(jit, kernel_linear, check: dict | None = None) -> tuple[dict, 
   from tinygrad.uop.ops import Ops
   sink = tempfile.TemporaryFile(dir=".")
   blob, bases, input_specs = Blob(sink), {}, {}
-  externs = dict(enumerate(jit.captured._externs, len(jit.captured.expected_input_info)))
+  _, held, n_inputs, names, ret = captured_parts(jit.captured)
+  externs = dict(enumerate(held, n_inputs))
 
   def store(array) -> dict:
     array = np.ascontiguousarray(array)
@@ -97,13 +98,11 @@ def serialize_jit(jit, kernel_linear, check: dict | None = None) -> tuple[dict, 
     needs_init |= {arguments[i]["buffer"] for i in ins if "buffer" in arguments[i] and arguments[i]["buffer"] not in written}
     written |= {arguments[i]["buffer"] for i in outs if "buffer" in arguments[i]}
 
-  ret = jit.captured.ret
   returns = {"kind": type(ret).__name__, "tensors": [describe(t.uop.base) | {"shape": [int(x) for x in t.shape]} for t in flatten(ret)]}
   from tinygrad.device import Buffer
   assert not [base for index, base, _ in bases.values() if index in needs_init and not isinstance(base, Buffer)], "a kernel reads a scratch before writing it"
   buffers = [{"nbytes": base.nbytes if isinstance(base, Buffer) else int(base.max_numel()) * dtype.itemsize, "device": base.device, "dtype": repr(dtype)}
              | ({"init": blob.add(base.as_memoryview())} if index in needs_init else {}) for index, base, dtype in bases.values()]
-  names = list(jit.captured.expected_names)
   if check is not None:
     check = {"inputs": [[path, store(array), device] for path, array, device in check["inputs"]], "outputs": [store(array) for array in check["outputs"]],
              "output_container": check["output_container"]}
