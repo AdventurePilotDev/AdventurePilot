@@ -13,7 +13,7 @@ class Paths:
 
   @staticmethod
   def log_root() -> str:
-    if os.environ.get('LOG_ROOT', False):
+    if os.environ.get('LOG_ROOT'):
       return os.environ['LOG_ROOT']
     elif PC:
       return str(Path(Paths.comma_home()) / "media" / "0" / "realdata")
@@ -33,11 +33,11 @@ class Paths:
 
   @staticmethod
   def swaglog_ipc() -> str:
-    return "ipc:///tmp/logmessage" + os.environ.get("OPENPILOT_PREFIX", "")
+    return "/tmp/logmessage" + os.environ.get("OPENPILOT_PREFIX", "")
 
   @staticmethod
   def download_cache_root() -> str:
-    if os.environ.get('COMMA_CACHE', False):
+    if os.environ.get('COMMA_CACHE'):
       return os.environ['COMMA_CACHE'] + "/"
     return DEFAULT_DOWNLOAD_CACHE_ROOT + os.environ.get("OPENPILOT_PREFIX", "") + "/"
 
@@ -95,3 +95,13 @@ class Paths:
       return str(Path(Paths.comma_home()) / "media" / "0" / "osm")
     else:
       return "/data/media/0/osm"
+
+  @staticmethod
+  def branding_root() -> str:
+    # User-supplied branding (screen saver logos). Sits alongside models and osm on the user data
+    # partition so it survives reboots, OTA updates and branch switches. The repo working tree is
+    # not an option: the updater copies an overlay over it and inspects it with git.
+    if PC:
+      return str(Path(Paths.comma_home()) / "media" / "0" / "branding")
+    else:
+      return "/data/media/0/branding"

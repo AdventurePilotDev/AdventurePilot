@@ -58,7 +58,7 @@ int device_config(int fd, int32_t session_handle, int32_t dev_handle, uint64_t p
 int device_control(int fd, int op_code, int session_handle, int dev_handle);
 int do_cam_control(int fd, int op_code, void *handle, int size);
 void *alloc_w_mmu_hdl(int video0_fd, int len, uint32_t *handle, int align = 8, int flags = CAM_MEM_FLAG_KMD_ACCESS | CAM_MEM_FLAG_UMD_ACCESS | CAM_MEM_FLAG_CMD_BUF_TYPE,
-                      int mmu_hdl = 0, int mmu_hdl2 = 0);
+                      int mmu_hdl = -1, int mmu_hdl2 = -1);
 void release(int video0_fd, uint32_t handle);
 
 class MemoryManager {
@@ -106,7 +106,7 @@ public:
     }
   }
 
-  void init(SpectraMaster *m, int s, int a, bool shared_access, int mmu_hdl = 0, int mmu_hdl2 = 0, int count = 1) {
+  void init(SpectraMaster *m, int s, int a, bool shared_access, int mmu_hdl = -1, int mmu_hdl2 = -1, int count = 1) {
     video_fd = m->video0_fd;
     size = s;
     alignment = a;
@@ -205,9 +205,9 @@ public:
   int buf_handle_raw[MAX_IFE_BUFS] = {};
   int sync_objs_ife[MAX_IFE_BUFS] = {};
   int sync_objs_bps[MAX_IFE_BUFS] = {};
-  uint64_t request_id_last = 0;
+  uint64_t last_valid_request_id = 0;
   uint64_t last_requeue_ts = 0;
-  uint64_t frame_id_raw_last = 0;
+  uint64_t last_valid_ife_frame_id = 0;
   int invalid_request_count = 0;
   bool skip_expected = true;
 
@@ -216,14 +216,15 @@ public:
 
 private:
   void clearAndRequeue(uint64_t from_request_id);
-  bool validateEvent(uint64_t request_id, uint64_t frame_id_raw);
+  bool validateEvent(uint64_t request_id, uint64_t ife_frame_id);
   bool waitForFrameReady(uint64_t request_id);
-  bool processFrame(int buf_idx, uint64_t request_id, uint64_t frame_id_raw, uint64_t timestamp);
-  static bool syncFirstFrame(int camera_id, uint64_t request_id, uint64_t raw_id, uint64_t timestamp, bool staggered);
+  bool processFrame(int buf_idx, uint64_t request_id, uint64_t ife_frame_id, uint64_t timestamp);
+  static bool syncFirstFrame(int camera_id, uint64_t request_id, uint64_t ife_frame_id, uint64_t timestamp, bool staggered);
   struct SyncData {
     uint64_t timestamp;
     uint64_t frame_id_offset = 0;
     bool staggered = false;
+    bool settled = false;  // this frame came one frame period after the camera's previous one
   };
   inline static std::map<int, SyncData> camera_sync_data;
   inline static bool first_frame_synced = false;

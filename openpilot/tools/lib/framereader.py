@@ -28,7 +28,7 @@ class LRUCache:
   def __setitem__(self, key, value):
     self._cache[key] = value
     if len(self._cache) > self.capacity:
-        self._cache.popitem(last=False)
+      self._cache.popitem(last=False)
 
   def __contains__(self, key):
     return key in self._cache
@@ -129,7 +129,7 @@ class FfmpegDecoder:
     end_fidx = end_fidx or self.frame_count
     fidx = start_fidx
     while fidx < end_fidx:
-      f_b, f_e, off_b, off_e = self._gop_bounds(fidx)
+      f_b, _, off_b, off_e = self._gop_bounds(fidx)
       with FileReader(self.fn) as f:
         f.seek(off_b)
         raw = self.prefix + f.read(off_e - off_b)

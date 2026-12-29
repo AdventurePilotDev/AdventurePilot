@@ -131,12 +131,16 @@ struct ModelManagerSP @0xaedffd8f31e7b55d {
     downloaded @2;
     cached @3;
     failed @4;
+    verifying @5;
   }
 
   struct DownloadProgress {
     status @0 :DownloadStatus;
     progress @1 :Float32;
     eta @2 :UInt32;
+    speed @3 :Float32;
+    canceling @4 :Bool;
+    resuming @5 :Bool;
   }
 
   struct Chunk {
@@ -195,7 +199,6 @@ struct ModelManagerSP @0xaedffd8f31e7b55d {
 }
 
 struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
-  dec @0 :DynamicExperimentalControl;
   longitudinalPlanSource @1 :LongitudinalPlanSource;
   smartCruiseControl @2 :SmartCruiseControl;
   speedLimit @3 :SpeedLimit;
@@ -203,8 +206,17 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  accelerationControlBoostRequestedDEPRECATED @8 :Float32;
+  # "Use Legacy (Chill) Speed Control" on: the planner is leaving the model's request out (what it is doing, which can lag
+  # the setting by up to half a second). Only set where openpilot controls the speed. Named for off so logs and
+  # branches without the field read as the model on.
+  modelSpeedOff @9 :Bool;
 
-  struct DynamicExperimentalControl {
+  deprecated :group {
+    dec @0 :DynamicExperimentalControlDEPRECATED;
+  }
+
+  struct DynamicExperimentalControlDEPRECATED {
     state @0 :DynamicExperimentalControlState;
     enabled @1 :Bool;
     active @2 :Bool;
@@ -363,7 +375,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     silentParkBrake @11;
     controlsMismatchLateral @12;
     hyundaiRadarTracksConfirmed @13;
-    experimentalModeSwitched @14;
+    experimentalModeSwitchedDEPRECATED @14;
     wrongCarModeAlertOnly @15;
     pedalPressedAlertOnly @16;
     laneTurnLeft @17;
@@ -374,7 +386,19 @@ struct OnroadEventSP @0xda96579883444c35 {
     speedLimitPending @22;
     e2eChime @23;
     laneChangeRoadEdge @24;
-    belowMadsMinEngageSpeed @25;
+    bigModelReady @25;
+    belowMadsMinEngageSpeed @26;
+    rivianAngleDeactivated @27;
+    rivianAngleReactivated @28;
+    rivianHoldToDeactivate @29;
+    rivianHoldToReactivate @30;
+    rivianDeactivateTimeout @31;
+    rivianActivateTimeout @32;
+    rivianDeactivateCanceled @33;
+    rivianActivateCanceled @34;
+    jetlinkReady @35;
+    jetlinkLinkLost @36;
+    jetlinkChime @37;
   }
 }
 
@@ -404,6 +428,17 @@ struct CarControlSP @0xa5cd762cd951a455 {
   leadOne @2 :LeadData;
   leadTwo @3 :LeadData;
   intelligentCruiseButtonManagement @4 :IntelligentCruiseButtonManagement;
+  laneCentering @5 :LaneCentering;
+
+  struct LaneCentering {
+    active @0 :Bool;         # the lane lines passed every gate this frame
+    holding @1 :Bool;        # inside the deadband, so deliberately doing nothing
+    correction @2 :Float32;  # 1/m, signed, the curvature actually added. positive is to the right
+    offset @3 :Float32;      # m, signed, distance off the aim point before the deadband is taken out
+    clipped @4 :Bool;        # the raw demand hit MAX_RAW_CORRECTION and was cut back
+    singleLine @5 :Bool;     # One-Line Mode is in charge: only one line is trusted and the car is kept clear of it
+    lineSide @6 :Int8;       # which side of the car that line is on, signed like correction: +1 right, -1 left, 0 when not in One-Line Mode
+  }
 
   struct Param {
     key @0 :Text;
@@ -483,6 +518,13 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   laneTurnDirection @0 :TurnDirection;
   leftLaneChangeEdgeBlock @1 :Bool;
   rightLaneChangeEdgeBlock @2 :Bool;
+  blendfulCurvature @3 :Float32;
+  blendfulTrust @4 :Float32;
+  modelCurvature @5 :Float32;
+  blendfulGoingAround @6 :Bool;
+  blendfulLeftProb @7 :Float32;
+  blendfulRightProb @8 :Float32;
+  blendfulLaneWidth @9 :Float32;
 
   enum TurnDirection {
     none @0;
@@ -491,7 +533,16 @@ struct ModelDataV2SP @0xa1680744031fdb2d {
   }
 }
 
-struct CustomReserved10 @0xcb9fd56c7057593a {
+struct GpsLocationSP @0xcb9fd56c7057593a {
+  latitude @0 :Float64;
+  longitude @1 :Float64;
+  speed @2 :Float32;
+  bearingDeg @3 :Float32;
+  horizontalAccuracy @4 :Float32;  # m
+  bearingAccuracyDeg @5 :Float32;
+  hasFix @6 :Bool;
+  gpsOK @7 :Bool;  # a raw fix arrived in the last 2 s
+  fused @8 :Bool;  # false while passing the raw fix through
 }
 
 struct CustomReserved11 @0xc2243c65e0340384 {

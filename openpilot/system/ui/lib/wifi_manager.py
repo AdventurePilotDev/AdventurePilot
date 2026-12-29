@@ -1,4 +1,5 @@
 import atexit
+import queue
 import threading
 import time
 import uuid
@@ -6,7 +7,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jeepney import DBusAddress, new_method_call
 from jeepney.bus_messages import MatchRule, message_bus
@@ -26,10 +27,13 @@ from openpilot.system.ui.lib.networkmanager import (NM, NM_WIRELESS_IFACE, NM_80
                                                     NM_DEVICE_TYPE_WIFI, NM_ACTIVE_CONNECTION_IFACE,
                                                     NM_IP4_CONFIG_IFACE, NM_PROPERTIES_IFACE, NMDeviceState, NMDeviceStateReason)
 
-try:
+if TYPE_CHECKING:
   from openpilot.common.params import Params
-except Exception:
-  Params = None
+else:
+  try:
+    from openpilot.common.params import Params
+  except (ImportError, OSError):
+    Params = None
 
 TETHERING_IP_ADDRESS = "192.168.43.1"
 DEFAULT_TETHERING_PASSWORD = "swagswagcomma"
@@ -163,10 +167,9 @@ class WifiManager:
       _wrap_router(self._router_main)
       self._conn_monitor = open_dbus_connection_blocking(bus="SYSTEM")  # used by state monitor thread
       self._nm = DBusAddress(NM_PATH, bus_name=NM, interface=NM_IFACE)
-    except FileNotFoundError:
+    except Exception:
+      # missing, or too slow to answer: AGNOS runs D-Bus in the background, which can be starved or out of memory
       cloudlog.exception("Failed to connect to system D-Bus")
-      self._router_main = None
-      self._conn_monitor = None
       self._exit = True
 
     # Store wifi device path
@@ -200,7 +203,12 @@ class WifiManager:
     self._scan_lock = threading.Lock()
     self._scan_thread = threading.Thread(target=self._network_scanner, daemon=True)
     self._state_thread = threading.Thread(target=self._monitor_state, daemon=True)
-    self._initialize()
+
+    # one thread does the requests: starting one waits for it to run, which can take the UI a frame
+    self._requests: queue.Queue[Callable[[], None]] = queue.Queue()
+    threading.Thread(target=self._handle_requests, daemon=True).start()
+    if not self._exit:
+      self._initialize()
     atexit.register(self.stop)
 
   def _initialize(self):
@@ -221,6 +229,14 @@ class WifiManager:
       cloudlog.debug("WifiManager initialized")
 
     threading.Thread(target=worker, daemon=True).start()
+
+  def _handle_requests(self):
+    while True:
+      request = self._requests.get()
+      try:
+        request()
+      except Exception:
+        cloudlog.exception("WifiManager request failed")
 
   def _init_wifi_state(self, block: bool = True):
     def worker():
@@ -253,7 +269,7 @@ class WifiManager:
     if block:
       worker()
     else:
-      threading.Thread(target=worker, daemon=True).start()
+      self._requests.put(worker)
 
   def add_callbacks(self, need_auth: Callable[[str], None] | None = None,
                     activated: Callable[[], None] | None = None,
@@ -512,8 +528,11 @@ class WifiManager:
   def _get_adapter(self, adapter_type: int) -> str | None:
     # Return the first NetworkManager device path matching adapter_type
     try:
-      device_paths = self._router_main.send_and_get_reply(new_method_call(self._nm, 'GetDevices')).body[0]
-      for device_path in device_paths:
+      reply = self._router_main.send_and_get_reply(new_method_call(self._nm, 'GetDevices'))
+      if reply.header.message_type == MessageType.error:
+        # NetworkManager is not available, body holds an error string instead of device paths
+        return None
+      for device_path in reply.body[0]:
         dev_addr = DBusAddress(device_path, bus_name=NM, interface=NM_DEVICE_IFACE)
         dev_type = self._router_main.send_and_get_reply(Properties(dev_addr).get('DeviceType')).body[0][1]
         if dev_type == adapter_type:
@@ -673,7 +692,7 @@ class WifiManager:
         # TODO: expose a failed connection state in the UI
         self._init_wifi_state()
 
-    threading.Thread(target=worker, daemon=True).start()
+    self._requests.put(worker)
 
   def forget_connection(self, ssid: str, block: bool = False):
     def worker():
@@ -689,7 +708,7 @@ class WifiManager:
     if block:
       worker()
     else:
-      threading.Thread(target=worker, daemon=True).start()
+      self._requests.put(worker)
 
   def activate_connection(self, ssid: str, block: bool = False):
     self._set_connecting(ssid)
@@ -713,7 +732,7 @@ class WifiManager:
     if block:
       worker()
     else:
-      threading.Thread(target=worker, daemon=True).start()
+      self._requests.put(worker)
 
   def _deactivate_connection(self, ssid: str):
     for active_conn in self._get_active_connections():
@@ -767,7 +786,7 @@ class WifiManager:
       if self.is_tethering_active():
         self.activate_connection(self._tethering_ssid, block=True)
 
-    threading.Thread(target=worker, daemon=True).start()
+    self._requests.put(worker)
 
   def _get_tethering_password(self) -> str:
     conn_path = self._connections.get(self._tethering_ssid, None)
@@ -799,13 +818,14 @@ class WifiManager:
         self.activate_connection(self._tethering_ssid, block=True)
 
         if not self._ipv4_forward:
-          time.sleep(5)
-          cloudlog.warning("net.ipv4.ip_forward = 0")
-          subprocess.run(["sudo", "sysctl", "net.ipv4.ip_forward=0"], check=False)
+          def disable_forward():
+            cloudlog.warning("net.ipv4.ip_forward = 0")
+            subprocess.run(["sudo", "sysctl", "net.ipv4.ip_forward=0"], check=False)
+          threading.Timer(5, disable_forward).start()
       else:
         self._deactivate_connection(self._tethering_ssid)
 
-    threading.Thread(target=worker, daemon=True).start()
+    self._requests.put(worker)
 
   def set_current_network_metered(self, metered: MeteredType):
     def worker():
@@ -830,7 +850,7 @@ class WifiManager:
       if reply.header.message_type == MessageType.error:
         cloudlog.warning(f'Failed to update metered settings: {reply}')
 
-    threading.Thread(target=worker, daemon=True).start()
+    self._requests.put(worker)
 
   def _request_scan(self):
     if self._wifi_device is None:
@@ -893,7 +913,7 @@ class WifiManager:
     if block:
       worker()
     else:
-      threading.Thread(target=worker, daemon=True).start()
+      self._requests.put(worker)
 
   def _update_active_connection_info(self):
     ipv4_address = ""

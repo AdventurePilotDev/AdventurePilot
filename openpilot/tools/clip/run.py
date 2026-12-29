@@ -22,7 +22,8 @@ from openpilot.tools.lib.framereader import FrameReader, ffprobe
 from openpilot.selfdrive.test.process_replay.migration import migrate_all
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.common.utils import Timer
-from msgq.visionipc import VisionIpcServer, VisionStreamType
+from openpilot.cereal.visionipc import VisionStreamType
+from msgq.visionipc import VisionIpcServer
 
 FRAMERATE = 20
 DEMO_ROUTE, DEMO_START, DEMO_END = '5beb9b58bd12b691/0000010a--a51155e496', 90, 105
@@ -112,7 +113,7 @@ def load_logs_parallel(log_paths: list[str], fps: int = 20) -> list[dict]:
 
 def patch_submaster(message_chunks, ui_state):
   # Reset started_frame so alerts render correctly (recv_frame must be >= started_frame)
-  ui_state.started_frame = 0
+  ui_state._started_frame = 0
   ui_state.started_time = time.monotonic()
 
   def mock_update(timeout=None):
@@ -233,7 +234,7 @@ def load_route_metadata(route):
 
 
 def draw_text_box(text, x, y, size, gui_app, font, color=None, center=False):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   box_color, text_color = rl.Color(0, 0, 0, 85), color or rl.WHITE
   text_size = measure_text_cached(font, text, size)
@@ -285,7 +286,7 @@ def clip(route: Route, output: str, start: int, end: int, headless: bool = True,
          title: str | None = None, show_metadata: bool = True, show_time: bool = True, use_qcam: bool = False):
   timer, duration = Timer(), end - start
 
-  import pyray as rl
+  import raylib_nb as rl
   if big:
     from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
   else:
@@ -319,7 +320,7 @@ def clip(route: Route, output: str, start: int, end: int, headless: bool = True,
       wide_frame_queue = FrameQueue(ecamera_paths, start, end, fps=FRAMERATE)
 
     vipc = VisionIpcServer("camerad")
-    vipc.create_buffers(VisionStreamType.VISION_STREAM_ROAD, 4, frame_queue.frame_w, frame_queue.frame_h)
+    vipc.create_buffers(VisionStreamType.VISION_STREAM_NARROW_ROAD, 4, frame_queue.frame_w, frame_queue.frame_h)
     if wide_frame_queue:
       vipc.create_buffers(VisionStreamType.VISION_STREAM_WIDE_ROAD, 4, wide_frame_queue.frame_w, wide_frame_queue.frame_h)
     vipc.start_listener()
@@ -338,7 +339,7 @@ def clip(route: Route, output: str, start: int, end: int, headless: bool = True,
         if frame_idx >= len(message_chunks):
           break
         _, frame_bytes = frame_queue.get()
-        vipc.send(VisionStreamType.VISION_STREAM_ROAD, frame_bytes, frame_idx, int(frame_idx * 5e7), int(frame_idx * 5e7))
+        vipc.send(VisionStreamType.VISION_STREAM_NARROW_ROAD, frame_bytes, frame_idx, int(frame_idx * 5e7), int(frame_idx * 5e7))
         if wide_frame_queue:
           _, wide_bytes = wide_frame_queue.get()
           vipc.send(VisionStreamType.VISION_STREAM_WIDE_ROAD, wide_bytes, frame_idx, int(frame_idx * 5e7), int(frame_idx * 5e7))

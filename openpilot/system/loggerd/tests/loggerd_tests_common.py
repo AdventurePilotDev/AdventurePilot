@@ -1,8 +1,10 @@
 import os
 import random
 from pathlib import Path
+from unittest import mock
 
 
+from openpilot.common.test import OpenpilotTestCase
 import openpilot.system.loggerd.deleter as deleter
 import openpilot.system.loggerd.uploader as uploader
 from openpilot.common.params import Params
@@ -53,7 +55,7 @@ class MockApiIgnore:
   def get_token(self):
     return "fake-token"
 
-class UploaderTestCase:
+class UploaderTestCase(OpenpilotTestCase):
   f_type = "UNKNOWN"
 
   root: Path
@@ -63,10 +65,10 @@ class UploaderTestCase:
   seg_dir: str
 
   def set_ignore(self):
-    uploader.Api = MockApiIgnore  # ty: ignore[invalid-assignment]  # test double
+    self.enterContext(mock.patch.object(uploader, "Api", MockApiIgnore))
 
   def setup_method(self):
-    uploader.Api = MockApi  # ty: ignore[invalid-assignment]  # test double
+    self.enterContext(mock.patch.object(uploader, "Api", MockApi))
     uploader.fake_upload = True
     uploader.force_wifi = True
     uploader.allow_sleep = False

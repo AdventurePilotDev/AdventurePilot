@@ -1,9 +1,9 @@
 import abc
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.common.filter_simple import FirstOrderFilter, BounceFilter
@@ -41,8 +41,8 @@ class SliderBase(Widget, abc.ABC):
     self._is_dragging_circle = False
 
     self._label = self._child(UnifiedLabel(title, font_size=36, font_weight=FontWeight.SEMI_BOLD, text_color=rl.WHITE,
-                                           alignment=rl.GuiTextAlignment.TEXT_ALIGN_RIGHT,
-                                           alignment_vertical=rl.GuiTextAlignmentVertical.TEXT_ALIGN_MIDDLE, line_height=0.9, shimmer=True))
+                                           alignment=TextAlignment.RIGHT,
+                                           alignment_vertical=TextAlignmentVertical.MIDDLE, line_height=0.9, shimmer=True))
 
   @abc.abstractmethod
   def _load_assets(self):
@@ -90,7 +90,7 @@ class SliderBase(Widget, abc.ABC):
         self._circle_bg_txt.width + self.HORIZONTAL_PADDING * 2,
         self._rect.height,
       )
-      if rl.check_collision_point_rec(mouse_event.pos, circle_button_rect):
+      if rl.check_collision_point_rec(rl.Vector2(mouse_event.pos.x, mouse_event.pos.y), circle_button_rect):
         self._start_x_circle = mouse_event.pos.x
         self._is_dragging_circle = True
         self._circle_press_time = rl.get_time()

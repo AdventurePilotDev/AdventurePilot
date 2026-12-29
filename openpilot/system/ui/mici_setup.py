@@ -9,26 +9,26 @@ import urllib.error
 from urllib.parse import urlparse
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.cereal import log
 from openpilot.common.filter_simple import BounceFilter
-from openpilot.common.hardware import HARDWARE, TICI
+from openpilot.common.hardware import HARDWARE, COMMA_HARDWARE
 from openpilot.common.realtime import config_realtime_process, set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.common.utils import run_cmd
-from openpilot.system.ui.lib.application import gui_app, FontWeight
+from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.wifi_manager import WifiManager, ConnectStatus
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.nav_widget import NavWidget
 from openpilot.system.ui.widgets.label import UnifiedLabel
-from openpilot.system.ui.widgets.scroller import Scroller, NavScroller, ITEM_SPACING
+from openpilot.system.ui.widgets.scroller import NavScroller, ITEM_SPACING
 from openpilot.system.ui.widgets.slider import LargerSlider
 from openpilot.selfdrive.ui.mici.layouts.settings.network import WifiNetworkButton
 from openpilot.selfdrive.ui.mici.layouts.settings.network.wifi_ui import WifiUIMici
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigInputDialog, BigConfirmationCircleButton
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, GreyBigButton
+from openpilot.selfdrive.ui.mici.widgets.button import GreyBigButton, BigPillButton
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -105,8 +105,8 @@ class StartPage(Widget):
     super().__init__()
 
     self._title = UnifiedLabel("start", 64, text_color=rl.Color(255, 255, 255, int(255 * 0.9)),
-                               font_weight=FontWeight.DISPLAY, alignment=rl.GuiTextAlignment.TEXT_ALIGN_CENTER,
-                               alignment_vertical=rl.GuiTextAlignmentVertical.TEXT_ALIGN_MIDDLE)
+                               font_weight=FontWeight.DISPLAY, alignment=TextAlignment.CENTER,
+                               alignment_vertical=TextAlignmentVertical.MIDDLE)
 
     self._start_bg_txt = gui_app.texture("icons_mici/setup/start_button.png", 500, 224, keep_aspect_ratio=False)
     self._start_bg_pressed_txt = gui_app.texture("icons_mici/setup/start_button_pressed.png", 500, 224, keep_aspect_ratio=False)
@@ -120,7 +120,7 @@ class StartPage(Widget):
     draw_x = base_draw_x + (self._start_bg_txt.width * (1 - scale)) / 2
     draw_y = base_draw_y + (self._start_bg_txt.height * (1 - scale)) / 2
     texture = self._start_bg_pressed_txt if self.is_pressed else self._start_bg_txt
-    rl.draw_texture_ex(texture, (draw_x, draw_y), 0, scale, rl.WHITE)
+    rl.draw_texture_ex(texture, rl.Vector2(draw_x, draw_y), 0, scale, rl.WHITE)
 
     self._title.render(rl.Rectangle(rect.x, rect.y + (draw_y - base_draw_y), rect.width, rect.height))
 
@@ -197,7 +197,7 @@ class DownloadingPage(NavWidget):
     self._title_label = UnifiedLabel("downloading...", 64, text_color=rl.Color(255, 255, 255, int(255 * 0.9)),
                                      font_weight=FontWeight.DISPLAY)
     self._progress_label = UnifiedLabel("", 132, text_color=rl.Color(255, 255, 255, int(255 * 0.9 * 0.65)),
-                                        font_weight=FontWeight.ROMAN, alignment_vertical=rl.GuiTextAlignmentVertical.TEXT_ALIGN_BOTTOM)
+                                        font_weight=FontWeight.ROMAN, alignment_vertical=TextAlignmentVertical.BOTTOM)
     self._progress = 0
 
   def _back_enabled(self) -> bool:
@@ -254,43 +254,7 @@ class FailedPage(NavScroller):
       self._reason_card.set_visible(False)
 
 
-class BigPillButton(BigButton):
-  def __init__(self, *args, green: bool = False, disabled_background: bool = False, **kwargs):
-    self._green = green
-    self._disabled_background = disabled_background
-    super().__init__(*args, **kwargs)
-
-    self._label.set_font_size(48)
-    self._label.set_alignment(rl.GuiTextAlignment.TEXT_ALIGN_CENTER)
-    self._label.set_alignment_vertical(rl.GuiTextAlignmentVertical.TEXT_ALIGN_MIDDLE)
-
-  def _load_images(self):
-    if self._green:
-      self._txt_default_bg = gui_app.texture("icons_mici/setup/start_button.png", 402, 180)
-      self._txt_pressed_bg = gui_app.texture("icons_mici/setup/start_button_pressed.png", 402, 180)
-    else:
-      self._txt_default_bg = gui_app.texture("icons_mici/setup/continue.png", 402, 180)
-      self._txt_pressed_bg = gui_app.texture("icons_mici/setup/continue_pressed.png", 402, 180)
-    self._txt_disabled_bg = gui_app.texture("icons_mici/setup/continue_disabled.png", 402, 180)
-
-  def set_green(self, green: bool):
-    if self._green != green:
-      self._green = green
-      self._load_images()
-
-  def _update_label_layout(self):
-    # Don't change label text size
-    pass
-
-  def _handle_background(self) -> tuple[rl.Texture, float, float, float]:
-    txt_bg, btn_x, btn_y, scale = super()._handle_background()
-
-    if self._disabled_background:
-      txt_bg = self._txt_disabled_bg
-    return txt_bg, btn_x, btn_y, scale
-
-
-class NetworkSetupPageBase(Scroller):
+class NetworkSetupPageBase(NavScroller):
   def __init__(self, network_monitor: NetworkConnectivityMonitor, continue_callback: Callable[[bool], None],
                disable_connect_hint: bool = False):
     super().__init__()
@@ -563,6 +527,8 @@ class Setup(Widget):
     except urllib.error.HTTPError as e:
       if e.code == 409:
         self._download_failed_reason = "Incompatible sunnypilot version."
+      else:
+        self._download_failed_reason = f"Server error ({e.code}): " + self.download_url.replace("https://", "", 1)
     except Exception:
       self._download_failed_reason = "Invalid URL: " + self.download_url.replace("https://", "", 1)
 
@@ -570,7 +536,7 @@ class Setup(Widget):
 def main():
   config_realtime_process(0, 51)
   # attempt to affine. AGNOS will start setup with all cores, should only fail when manually launching with screen off
-  if TICI:
+  if COMMA_HARDWARE:
     try:
       set_core_affinity([5])
     except OSError:

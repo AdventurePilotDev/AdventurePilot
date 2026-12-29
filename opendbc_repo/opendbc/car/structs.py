@@ -50,7 +50,7 @@ def auto_dataclass(cls=None, /, **kwargs):
 
 class StrEnum(_StrEnum):
   @staticmethod
-  def _generate_next_value_(name, *args):
+  def _generate_next_value_(name, start, count, last_values):
     # auto() defaults to name.lower()
     return name
 
@@ -144,6 +144,17 @@ class CarControlSP:
   leadOne: 'LeadData' = field(default_factory=lambda: LeadData())
   leadTwo: 'LeadData' = field(default_factory=lambda: LeadData())
   intelligentCruiseButtonManagement: 'IntelligentCruiseButtonManagement' = field(default_factory=lambda: IntelligentCruiseButtonManagement())
+  laneCentering: 'CarControlSP.LaneCentering' = field(default_factory=lambda: CarControlSP.LaneCentering())
+
+  @auto_dataclass
+  class LaneCentering:
+    active: bool = auto_field()
+    holding: bool = auto_field()
+    correction: float = auto_field()
+    offset: float = auto_field()
+    clipped: bool = auto_field()
+    singleLine: bool = auto_field()
+    lineSide: int = auto_field()
 
   @auto_dataclass
   class Param:

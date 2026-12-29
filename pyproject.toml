@@ -8,6 +8,12 @@ authors = [
   {name = "Vehicle Researcher", email="user@comma.ai"}
 ]
 
+# ------------------------------------------
+# > this dependencies list *only* goes down.
+# ------------------------------------------
+# Linux and Python is all we need, otherwise
+# we write and own the lines ourselves.
+# ------------------------------------------
 dependencies = [
   # multiple users
   "sounddevice",  # micd + soundd
@@ -17,23 +23,16 @@ dependencies = [
   # core
   "scons",
   "pycapnp==2.1.0",  # 2.2 introduces a memory leak due to cyclic references
-  "Cython",
   "numpy >=2.0",
 
   # vendored native dependencies
   "comma-deps-capnproto",
-  "comma-deps-catch2",
   "comma-deps-acados",
+  "Cython",  # acados solver python bindings
   "comma-deps-ffmpeg",
   "comma-deps-zstd",
-  "comma-deps-zeromq",
   "comma-deps-json11",
-  "comma-deps-git-lfs",
   "comma-deps-gcc-arm-none-eabi",
-
-  # logging
-  "pyzmq",
-  "sentry-sdk",
 
   # athena
   "PyJWT[crypto]",
@@ -42,17 +41,17 @@ dependencies = [
   # joystickd
   "inputs",
 
+  # sunnypilot
+  "pyzmq",  # sunnypilot/system/statsd, sunnypilot/sunnylink/statsd
+
   # these should be removed
   "setproctitle",
-
-  # logreader
-  "zstandard",
+  "jeepney",
+  "zstandard",  # this can go once we're on Python 3.14+
 
   # ui
   "comma-deps-raylib",
-  "qrcode",
-  "jeepney",
-  "pillow",
+  "pillow",  # screen saver logo decode/resize, in system/ui/sunnypilot/lib/logo_store.py
 ]
 
 [project.optional-dependencies]
@@ -60,28 +59,24 @@ docs = [
   "zensical",
 ]
 
+dev = [
+  "huggingface_hub",
+]
+
 testing = [
   "coverage",
-  "hypothesis ==6.47.*",
   "ty",
-  "pytest",
-  "pytest-cpp",
-  "pytest-subtests",
-  # https://github.com/pytest-dev/pytest-xdist/pull/1229
-  "pytest-xdist @ git+https://github.com/sshane/pytest-xdist@2b4372bd62699fb412c4fe2f95bf9f01bd2018da",
-  "pytest-mock",
   "ruff",
   "codespell",
 ]
 
-dev = [
-  "huggingface_hub",
-  "matplotlib",
-]
-
 tools = [
+  "matplotlib",
+
+  # LFS uploads (lfs.py pre-push)
+  "hf-xet==1.7.0",
+
   "comma-deps-imgui",
-  "comma-deps-bzip2",
   "comma-deps-bootstrap-icons",
   "comma-deps-libusb",
   "comma-deps-ncurses",
@@ -91,7 +86,7 @@ tools = [
 ]
 
 submodules = [
-  "msgq",
+  "msgq-ipc[build]",
   "opendbc",
   "pandacan",
   "rednose",
@@ -116,26 +111,10 @@ packages = [
   "openpilot",
 ]
 
+dev-mode-dirs = [".", "msgq_repo"]
+
 [tool.hatch.metadata]
 allow-direct-references = true
-
-[tool.pytest.ini_options]
-minversion = "6.0"
-addopts = "-Werror --strict-config --strict-markers --durations=10 -n auto --dist=loadgroup"
-cpp_files = "test_*"
-cpp_harness = "openpilot/selfdrive/test/cpp_harness.py"
-python_files = "test_*.py"
-markers = [
-  "slow: tests that take awhile to run and can be skipped with -m 'not slow'",
-  "tici: tests that are only meant to run on the C3/C3X",
-  "skip_tici_setup: mark test to skip tici setup fixture",
-  "nocapture: don't capture test output",
-  "shared_download_cache: share download cache between tests",
-  "xdist_group_class_property: group tests by a property of the class that contains them",
-]
-testpaths = [
-  "openpilot",
-]
 
 [tool.codespell]
 quiet-level = 3
@@ -155,15 +134,19 @@ lint.select = [
   "B904", "B905",
   "PLC0207",
   "TRY203", "TRY400", "TRY401", # try/excepts
-  "RUF006", "RUF008", "RUF009", "RUF061", "RUF064", "RUF100", "RUF102", "RUF103", "RUF104",
+  "RUF",
   "TID251",
-  "PLE", "PLR1704",
+  "PLE", "PLW", "PLR1704", "PLR1722",
+  "PGH", "T10", "EXE", "LOG",
+  "S113",  # requests without a timeout can hang forever
 ]
 lint.ignore = [
   "E741",
   "E402",
   "B027",
   "UP007",  # this doesn't play nice with raylib atm
+  "RUF001", "RUF005", "RUF010", "RUF012", "RUF015", "RUF046",
+  "PLW0108", "PLW0603", "PLW1510", "PLW1641", "PLW2901",
 ]
 line-length = 160
 exclude = [
@@ -175,15 +158,15 @@ exclude = [
 lint.flake8-implicit-str-concat.allow-multiline = false
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pytest.main".msg = "pytest.main requires special handling that is easy to mess up!"
-"time.time".msg = "Use time.monotonic"  # time.time can skip due to its reference clock, you probably want a monotonic clock
-
-# raylib banned APIs
-"pyray.measure_text_ex".msg = "Use openpilot.system.ui.lib.text_measure"
-"pyray.is_mouse_button_pressed".msg = "This can miss events. Use Widget._handle_mouse_press"
-"pyray.is_mouse_button_released".msg = "This can miss events. Use Widget._handle_mouse_release"
-"pyray.draw_text".msg = "Use a function (such as rl.draw_font_ex) that takes font as an argument"
-"pyray.draw_texture".msg = "Use rl.draw_texture_ex for float position support"
+"time.time".msg = "Use time.monotonic. time.time can skip due to its reference clock, you probably want a monotonic clock"
+"raylib_nb.measure_text_ex".msg = "Use openpilot.system.ui.lib.text_measure"
+"raylib_nb.is_mouse_button_pressed".msg = "This can miss events. Use Widget._handle_mouse_press"
+"raylib_nb.is_mouse_button_released".msg = "This can miss events. Use Widget._handle_mouse_release"
+"raylib_nb.draw_text".msg = "Use a function (such as rl.draw_font_ex) that takes font as an argument"
+"raylib_nb.draw_texture".msg = "Use rl.draw_texture_ex for float position support"
+"raylib_nb.load_shader".msg = "raylib draws on the CPU, where shaders don't run. Draw with rl.cpu"
+"raylib_nb.load_shader_from_memory".msg = "raylib draws on the CPU, where shaders don't run. Draw with rl.cpu"
+"raylib_nb.load_render_texture".msg = "raylib draws on the CPU, and quickly only onto the screen"
 
 [tool.ruff.format]
 quote-style = "preserve"
@@ -193,9 +176,14 @@ exclude = [
   "openpilot/third_party/",
 ]
 
-[tool.ty.rules]
-unresolved-import = "ignore"  # Cython-compiled modules (.pyx)
-unresolved-attribute = "ignore"  # many from capnp and Cython modules
+[tool.ty.analysis]
+# pycapnp is a Cython extension without stubs
+replace-imports-with-any = ["capnp", "capnp.**"]
+# optional dependencies: the sim, the webcam, and UP-only tools
+allowed-unresolved-imports = ["metadrive.**", "panda3d.**", "av", "cv2", "evdev", "ultimate_provisioning"]
+
+[tool.ty.environment]
+extra-paths = ["opendbc_repo", "tinygrad_repo", "rednose_repo", "teleoprtc_repo"]
 
 [tool.uv]
 python-preference = "only-managed"
@@ -205,7 +193,8 @@ override-dependencies = [
 ]
 
 [tool.uv.sources]
-msgq = { path = "msgq_repo", editable = true }
+# SCons owns the native build; an editable install would shadow it with a stale .so
+msgq-ipc = { path = "msgq_repo", package = false }
 opendbc = { path = "opendbc_repo", editable = true }
 pandacan = { path = "panda", editable = true }
 rednose = { path = "rednose_repo", editable = true }

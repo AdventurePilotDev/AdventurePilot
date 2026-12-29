@@ -1,129 +1,131 @@
+#!/usr/bin/env python3
+
 import os
 import time
-import pytest
+import unittest
 import numpy as np
 
+from openpilot.common.parameterized import parameterized
+from openpilot.common.test import OpenpilotTestCase
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.tools.lib.log_time_series import msgs_to_time_series
 from openpilot.system.camerad.snapshot import get_snapshots
+from panda import Panda
+from openpilot.selfdrive.pandad.pandad import check_panda_support, flash_panda
 from openpilot.selfdrive.test.helpers import collect_logs, log_collector, processes_context
 
 TEST_TIMESPAN = 10
-CAMERAS = ('roadCameraState', 'driverCameraState', 'wideRoadCameraState')
-EXPOSURE_STABLE_COUNT = 3
-EXPOSURE_RANGE = (0.15, 0.35)
+CAMERAS = ('narrowRoadCameraState', 'cabinCameraState', 'wideRoadCameraState')
+EXPOSURE_STABLE_FRAMES = 20
+# auto exposure should settle within this fraction of camerad's (scene dependent) target grey
+EXPOSURE_TOLERANCE = 0.2
 MAX_TEST_TIME = 25
 
 
 def _numpy_rgb2gray(im):
   return np.clip(im[:,:,2] * 0.114 + im[:,:,1] * 0.587 + im[:,:,0] * 0.299, 0, 255).astype(np.uint8)
 
-def _exposure_stats(im):
+def _image_stats(im):
   h, w = im.shape[:2]
-  gray = _numpy_rgb2gray(im[h//10:9*h//10, w//10:9*w//10])
-  return float(np.median(gray) / 255.), float(np.mean(gray) / 255.)
+  gray = _numpy_rgb2gray(im[h//10:9*h//10, w//10:9*w//10]) / 255.
+  return float(np.mean(gray)), float(np.std(gray))
 
-def _in_range(median, mean):
-  lo, hi = EXPOSURE_RANGE
-  return lo < median < hi and lo < mean < hi
-
-def _exposure_stable(results):
-  return all(
-    len(v) >= EXPOSURE_STABLE_COUNT and all(_in_range(*s) for s in v[-EXPOSURE_STABLE_COUNT:])
-    for v in results.values()
-  )
+def _converged(ts, cam):
+  measured, target = ts[cam]['measuredGreyFraction'], ts[cam]['targetGreyFraction']
+  # in a scene too dark (or bright) to reach the target, auto exposure settles at its limit instead
+  ev = ts[cam]['exposureValPercent']
+  saturated = ((ev > 99.9) & (measured < target)) | ((ev < 0.1) & (measured > target))
+  return (np.abs(measured - target) < EXPOSURE_TOLERANCE * target) | saturated
 
 
 def run_and_log(procs, services, duration):
   with processes_context(procs):
     return collect_logs(services, duration)
 
-@pytest.fixture(scope="module")
 def _camera_session():
   """Single camerad session that collects logs and exposure data.
      Runs until exposure stabilizes (min TEST_TIMESPAN seconds for enough log data)."""
   with processes_context(["camerad"]), log_collector(CAMERAS) as (raw_logs, lock):
-    exposure = {cam: [] for cam in CAMERAS}
+    images = {cam: [] for cam in CAMERAS}
     start = time.monotonic()
     while time.monotonic() - start < MAX_TEST_TIME:
-      rpic, dpic = get_snapshots(frame="roadCameraState", front_frame="driverCameraState")
+      rpic, dpic = get_snapshots(frame="narrowRoadCameraState", front_frame="cabinCameraState")
       wpic, _ = get_snapshots(frame="wideRoadCameraState")
       for cam, img in zip(CAMERAS, [rpic, dpic, wpic], strict=True):
-        exposure[cam].append(_exposure_stats(img))
+        images[cam].append(_image_stats(img))
 
-      if time.monotonic() - start >= TEST_TIMESPAN and _exposure_stable(exposure):
-        break
-
-    elapsed = time.monotonic() - start
+      if time.monotonic() - start >= TEST_TIMESPAN:
+        with lock:
+          ts = msgs_to_time_series(raw_logs)
+        if all(len(ts[cam]['t']) >= EXPOSURE_STABLE_FRAMES and
+               _converged(ts, cam)[-EXPOSURE_STABLE_FRAMES:].all() for cam in CAMERAS):
+          break
 
   with lock:
     ts = msgs_to_time_series(raw_logs)
 
   for cam in CAMERAS:
-    expected_frames = SERVICE_LIST[cam].frequency * elapsed
+    # measured from the first frame, camerad takes a few seconds to start
+    expected_frames = SERVICE_LIST[cam].frequency * (ts[cam]['t'][-1] - ts[cam]['t'][0]) + 1
     cnt = len(ts[cam]['t'])
     assert expected_frames*0.8 < cnt < expected_frames*1.2, f"unexpected frame count {cam}: {expected_frames=}, got {cnt}"
 
     dts = np.abs(np.diff([ts[cam]['timestampSof']/1e6]) - 1000/SERVICE_LIST[cam].frequency)
     assert (dts < 1.0).all(), f"{cam} dts(ms) out of spec: max diff {dts.max()}, 99 percentile {np.percentile(dts, 99)}"
 
-  return ts, exposure
+  return ts, images
 
-@pytest.fixture(scope="module")
-def logs(_camera_session):
-  return _camera_session[0]
+class TestCamerad(OpenpilotTestCase):
+  COMMA_HARDWARE_TEST = True
 
-@pytest.fixture(scope="module")
-def exposure_data(_camera_session):
-  return _camera_session[1]
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    # Panda generates camera FSIN, including the cabin camera's 25ms stagger.
+    panda_serials = check_panda_support(Panda.list())
+    assert len(panda_serials) == 1, "panda not ready for camera synchronization"
+    flash_panda(panda_serials[0])  # flashes only when out of date, asserts it boots
+    cls.logs, cls.images = _camera_session()
 
-@pytest.mark.tici
-class TestCamerad:
-  @pytest.mark.parametrize("cam", CAMERAS)
-  def test_camera_exposure(self, exposure_data, cam):
-    lo, hi = EXPOSURE_RANGE
-    checks = exposure_data[cam]
-    assert len(checks) >= EXPOSURE_STABLE_COUNT, f"{cam}: only got {len(checks)} samples"
+  @parameterized.expand(CAMERAS, names=("cam",))
+  def test_camera_exposure(self, cam):
+    # auto exposure converges to its target
+    converged = _converged(self.logs, cam)
+    assert len(converged) >= EXPOSURE_STABLE_FRAMES and converged[-EXPOSURE_STABLE_FRAMES:].all(), \
+      f"{cam}: exposure didn't converge, {converged.sum()}/{len(converged)} frames converged"
 
-    # check that exposure converges into the valid range
-    passed = sum(_in_range(med, mean) for med, mean in checks)
-    assert passed >= EXPOSURE_STABLE_COUNT, \
-      f"{cam}: only {passed}/{len(checks)} checks in range. " + \
-      " | ".join(f"#{i+1}: med={m:.4f} mean={u:.4f}" for i, (m, u) in enumerate(checks))
+  @parameterized.expand(CAMERAS, names=("cam",))
+  def test_camera_image(self, cam):
+    # the image isn't black, saturated, or flat
+    mean, std = self.images[cam][-1]
+    assert 0.02 < mean < 0.9, f"{cam}: bad image brightness {mean=:.3f}"
+    # a dead sensor or pipeline is flat to within noise, the rack scenes have little contrast, e.g. std=0.016
+    assert std > 0.005, f"{cam}: flat image {std=:.3f}"
 
-    # check that exposure is stable once converged (no regressions)
-    in_range = False
-    for i, (median, mean) in enumerate(checks):
-      ok = _in_range(median, mean)
-      if in_range and not ok:
-        pytest.fail(f"{cam}: exposure regressed on sample {i+1} " +
-                    f"(median={median:.4f}, mean={mean:.4f}, expected: ({lo}, {hi}))")
-      in_range = ok
-
-  def test_frame_skips(self, logs):
+  def test_frame_skips(self):
     for c in CAMERAS:
-      assert set(np.diff(logs[c]['frameId'])) == {1, }, f"{c} has frame skips"
+      assert set(np.diff(self.logs[c]['frameId'])) == {1, }, f"{c} has frame skips"
 
-  def test_frame_sync(self, logs):
-    SYNCED_CAMS = ('roadCameraState', 'wideRoadCameraState')
-    n = range(len(logs['roadCameraState']['t'][:-10]))
+  def test_frame_sync(self):
+    SYNCED_CAMS = ('narrowRoadCameraState', 'wideRoadCameraState')
+    n = range(len(self.logs['narrowRoadCameraState']['t'][:-10]))
 
-    frame_ids = {i: [logs[cam]['frameId'][i] for cam in CAMERAS] for i in n}
+    frame_ids = {i: [self.logs[cam]['frameId'][i] for cam in CAMERAS] for i in n}
     assert all(len(set(v)) == 1 for v in frame_ids.values()), "frame IDs not aligned"
 
     # road and wide cameras should be synced within 1.1ms
-    synced_times = {i: [logs[cam]['timestampSof'][i] for cam in SYNCED_CAMS] for i in n}
+    synced_times = {i: [self.logs[cam]['timestampSof'][i] for cam in SYNCED_CAMS] for i in n}
     diffs = {i: (max(ts) - min(ts))/1e6 for i, ts in synced_times.items()}
     laggy_frames = {k: v for k, v in diffs.items() if v > 1.1}
     assert len(laggy_frames) == 0, f"Frames not synced properly: {laggy_frames=}"
 
-    # driver camera should be staggered ~25ms from road camera
+    # cabin camera should be staggered ~25ms from road camera
     for i in n:
-      offset_ms = abs(logs['driverCameraState']['timestampSof'][i] - logs['roadCameraState']['timestampSof'][i]) / 1e6
-      assert 20 < offset_ms < 30, f"driver camera stagger out of range at frame {i}: {offset_ms:.1f}ms (expected ~25ms)"
+      offset_ms = abs(self.logs['cabinCameraState']['timestampSof'][i] - self.logs['narrowRoadCameraState']['timestampSof'][i]) / 1e6
+      assert 20 < offset_ms < 30, f"cabin camera stagger out of range at frame {i}: {offset_ms:.1f}ms (expected ~25ms)"
 
-  def test_sanity_checks(self, logs):
-    self._sanity_checks(logs)
+  def test_sanity_checks(self):
+    self._sanity_checks(self.logs)
 
   def _sanity_checks(self, ts):
     for c in CAMERAS:
@@ -160,3 +162,7 @@ class TestCamerad:
     assert np.max([ np.max(np.diff(ts[c]['requestId'])) for c in CAMERAS ]) > 1
 
     self._sanity_checks(ts)
+
+
+if __name__ == "__main__":
+  unittest.main()

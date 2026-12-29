@@ -5,9 +5,9 @@
 #include "common/hardware/base.h"
 #include "common/util.h"
 
-#if __TICI__
-#include "common/hardware/tici/hardware.h"
-#define Hardware HardwareTici
+#if __COMMA_HARDWARE__
+#include "common/hardware/comma/hardware.h"
+#define Hardware HardwareComma
 #else
 #include "common/hardware/pc/hardware.h"
 #define Hardware HardwarePC
@@ -33,12 +33,8 @@ namespace Path {
     return util::getenv("PARAMS_ROOT", Hardware::PC() ? (Path::comma_home() + "/params") : "/data/params");
   }
 
-  inline std::string rsa_file() {
-    return Hardware::PC() ? Path::comma_home() + "/persist/comma/id_rsa" : "/persist/comma/id_rsa";
-  }
-
   inline std::string swaglog_ipc() {
-    return "ipc:///tmp/logmessage" + Path::openpilot_prefix();
+    return "/tmp/logmessage" + Path::openpilot_prefix();
   }
 
   inline std::string download_cache_root() {
@@ -47,14 +43,6 @@ namespace Path {
     }
     return "/tmp/comma_download_cache" + Path::openpilot_prefix() + "/";
   }
-
- inline std::string shm_path() {
-    #ifdef __APPLE__
-     return"/tmp";
-    #else
-     return "/dev/shm";
-    #endif
- }
 
   inline std::string model_root() {
     return Hardware::PC() ? Path::comma_home() + "/media/0/models" : "/data/media/0/models";

@@ -4,12 +4,15 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from collections.abc import Callable
 from enum import Enum
 
 from openpilot.cereal import messaging, log, custom
 from opendbc.car.structs import car
+from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
+from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
@@ -20,6 +23,17 @@ MADSState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemSt
 ONROAD_BRIGHTNESS_TIMER_PAUSED = -1
 
 
+def lane_centering_blendful_loser(lane_centering: bool, blendful: bool, prev_lane_centering: bool, prev_blendful: bool) -> str | None:
+  """Lane Centering and Blendful both pull toward lane center, so only one may be on.
+  Returns the param to turn off, or None. The one switched on most recently wins; if neither
+  can be told apart (both already on at start-up), Blendful wins."""
+  if not (lane_centering and blendful):
+    return None
+  if lane_centering and not prev_lane_centering and prev_blendful:
+    return "Blendful"
+  return "LaneCenteringEnabled"
+
+
 class OnroadTimerStatus(Enum):
   NONE = 0
   PAUSE = 1
@@ -27,6 +41,13 @@ class OnroadTimerStatus(Enum):
 
 
 class UIStateSP:
+  CP: "car.CarParams | None"
+  has_longitudinal_control: bool
+  chestnut_present: bool
+  chestnut_active: bool | None
+  chestnut_loading: bool
+  is_offroad: Callable[[], bool]
+
   def __init__(self):
     self.params = Params()
     self.CP_SP: custom.CarParamsSP | None = None
@@ -34,7 +55,8 @@ class UIStateSP:
     self.is_sp_release: bool = self.params.get_bool("IsReleaseSpBranch")
     self.sm_services_ext = [
       "modelManagerSP", "selfdriveStateSP", "longitudinalPlanSP", "backupManagerSP",
-      "gpsLocation", "liveTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "liveDelay"
+      "lateralTorqueParameters", "carStateSP", "liveMapDataSP", "carParamsSP", "lateralDelay",
+      "carControlSP", "modelDataV2SP"
     ]
 
     self.sunnylink_state = SunnylinkState()
@@ -43,11 +65,22 @@ class UIStateSP:
     self.screensaver_enabled: bool = False
 
     self.active_bundle = None
+    self.model_runner_tinygrad: bool = False
+    self.active_runner_tinygrad: bool = False
     self.blindspot: bool = False
     self.chevron_metrics = None
     self.custom_interactive_timeout: int = 0
     self.developer_ui = None
     self.hide_v_ego_ui: bool = False
+    self.live_speed_correction: bool = False
+    self.gps_badge_enabled: bool = False
+    self.gps_badge_acc_max_ms: float = 1.5
+    self.gps_badge_match_tol_kph: float = 1.0
+    self.gps_badge_debounce_s: float = 1.5
+    self.gps_badge_gps_hold_s: float = 5.0
+    self.cruise_speed_offset_kph: int = 0
+    self.lane_centering_display: bool = False
+    self.lane_centering_enabled: bool = False
     self.onroad_brightness: int = 0
     self.onroad_brightness_timer: int = 0
     self.onroad_brightness_timer_param: int = 0
@@ -62,6 +95,8 @@ class UIStateSP:
     self.custom_torque_params: bool = False
     self.torque_override_enabled: bool = False
     self._sp_initialized: bool = False
+    self._prev_lane_centering: bool = False
+    self._prev_blendful: bool = False
 
   def update(self) -> None:
     if self.sunnylink_enabled:
@@ -70,7 +105,7 @@ class UIStateSP:
       self.sunnylink_state.stop()
 
   def onroad_brightness_handle_alerts(self, _ui_state, alert):
-    if _ui_state.sm.recv_frame["carState"] < _ui_state.started_frame:
+    if not _ui_state.received_since_started("carState"):
       return
 
     has_alert = _ui_state.started and self.onroad_brightness != OnroadBrightness.AUTO and alert is not None
@@ -105,6 +140,14 @@ class UIStateSP:
   @property
   def auto_onroad_brightness(self) -> bool:
     return self.onroad_brightness in (OnroadBrightness.AUTO, OnroadBrightness.AUTO_DARK)
+
+  @staticmethod
+  def lateral_active(_ui_state) -> bool:
+    if _ui_state.sm.valid["selfdriveStateSP"]:
+      mads = _ui_state.sm["selfdriveStateSP"].mads
+      if mads.available:
+        return mads.enabled and mads.state != MADSState.paused
+    return _ui_state.status.value in ("engaged", "lat_only")
 
   @staticmethod
   def update_status(ss, ss_sp, onroad_evt) -> str:
@@ -150,12 +193,22 @@ class UIStateSP:
       self.has_icbm = self.CP_SP.intelligentCruiseButtonManagementAvailable and self.params.get_bool("IntelligentCruiseButtonManagement")
 
     self._enforce_constraints()
-    self.active_bundle = self.params.get("ModelManager_ActiveBundle")
+    source = get_active_source(chestnut=self.chestnut_present, chestnut_active=self.chestnut_active,
+                               chestnut_loading=self.chestnut_loading, offroad=self.is_offroad())
+    self.active_bundle = self.params.get(ACTIVE_BUNDLE_KEYS[source])
+    self.model_runner_tinygrad = self.active_bundle is not None and self.active_bundle.get("runner") == "tinygrad"
+    # runner the manager launches (process_config.is_tinygrad_model); with a chestnut the big slot decides
+    self.active_runner_tinygrad = self.params.get("ModelRunnerTypeCache") == custom.ModelManagerSP.Runner.tinygrad
+    # stock only counts the default big model's compiled pkl. a downloaded big bundle runs on the
+    # chestnut just the same, so ChestnutState has to see it as available too.
+    self.chestnut_compiled = self.chestnut_compiled or self.model_runner_tinygrad
     self.blindspot = self.params.get_bool("BlindSpot")
     self.chevron_metrics = self.params.get("ChevronInfo")
     self.custom_interactive_timeout = self.params.get("InteractivityTimeout", return_default=True)
     self.developer_ui = self.params.get("DevUIInfo")
     self.hide_v_ego_ui = self.params.get_bool("HideVEgoUI")
+    self.lane_centering_display = self.params.get_bool("LaneCenteringDisplay")
+    self.lane_centering_enabled = self.params.get_bool("LaneCenteringEnabled")
     self.onroad_brightness = int(float(self.params.get("OnroadScreenOffBrightness", return_default=True)))
     self.onroad_brightness_timer_param = self.params.get("OnroadScreenOffTimer", return_default=True)
     self.rainbow_path = self.params.get_bool("RainbowMode")
@@ -171,6 +224,13 @@ class UIStateSP:
     self.torque_override_lat_accel_factor = float(self.params.get("TorqueParamsOverrideLatAccelFactor", return_default=True))
     self.torque_override_friction = float(self.params.get("TorqueParamsOverrideFriction", return_default=True))
     self.true_v_ego_ui = self.params.get_bool("TrueVEgoUI")
+    self.gps_badge_enabled = self.params.get_bool("GpsBadgeEnabled")
+    self.gps_badge_acc_max_ms = int(self.params.get("GpsBadgeSpeedAccMax", return_default=True)) / 10.0
+    self.gps_badge_match_tol_kph = int(self.params.get("GpsBadgeMatchTol", return_default=True)) / 10.0
+    self.gps_badge_debounce_s = int(self.params.get("GpsBadgeDebounce", return_default=True)) / 10.0
+    self.gps_badge_gps_hold_s = int(self.params.get("GpsBadgeGpsHold", return_default=True)) / 10.0
+    self.live_speed_correction = self.params.get_bool("SPLiveSpeedCorrectionEnabled")
+    self.cruise_speed_offset_kph = self.params.get("SPCruiseSpeedOffset", return_default=True)
     self.turn_signals = self.params.get_bool("ShowTurnSignals")
     self.boot_offroad_mode = self.params.get("DeviceBootMode", return_default=True)
     self.always_offroad = self.params.get_bool("OffroadMode")
@@ -180,9 +240,27 @@ class UIStateSP:
       self._sp_initialized = True
       self.reset_onroad_sleep_timer()
 
+  def _enforce_lane_centering_blendful(self) -> None:
+    lane_centering = self.params.get_bool("LaneCenteringEnabled")
+    blendful = self.params.get_bool("Blendful")
+    loser = lane_centering_blendful_loser(lane_centering, blendful, self._prev_lane_centering, self._prev_blendful)
+    if loser is not None:
+      self.params.put_bool(loser, False, block=True)
+      if loser == "Blendful":
+        blendful = False
+      else:
+        lane_centering = False
+      # let the Sunnylink page know the other toggle changed too
+      # ParamsVersion is an INT param: writing a str raises TypeError, which would kill the params thread
+      self.params.put("ParamsVersion", (self.params.get("ParamsVersion") or 0) + 1, block=True)
+    self._prev_lane_centering = lane_centering
+    self._prev_blendful = blendful
+
   def _enforce_constraints(self) -> None:
     has_long = self.has_longitudinal_control
     CP = self.CP
+
+    self._enforce_lane_centering_blendful()
 
     if CP is not None:
       if self.params.get_bool("EnforceTorqueControl") and self.params.get_bool("NeuralNetworkLateralControl"):
@@ -193,18 +271,19 @@ class UIStateSP:
         self.params.put_bool("LateralJerkTorqueController", False, block=True)
         self.params.put_bool("NeuralNetworkLateralControl", False, block=True)
 
-      # Angle steering: no torque-based lateral controls
-      if CP.steerControlType == car.CarParams.SteerControlType.angle:
+      # Angle or curvature steering: no torque-based lateral controls
+      if CP.steerControlType != car.CarParams.SteerControlType.torque:
         self.params.remove("EnforceTorqueControl")
         self.params.remove("NeuralNetworkLateralControl")
         self.params.remove("LateralJerkTorqueController")
 
-      # Alpha longitudinal: clear if not available
-      if not CP.alphaLongitudinalAvailable:
+      # Alpha longitudinal: clear if not available. Not for an unrecognized (mock) car: one failed
+      # fingerprint at startup must not switch it off for the real car on the next drive
+      if CP.brand != "mock" and not CP.alphaLongitudinalAvailable:
         self.params.remove("AlphaLongitudinalEnabled")
 
       # BSM not available: clear BSM-dependent settings
-      if not CP.enableBsm:
+      if not has_bsm(CP, self.CP_SP):
         self.params.remove("AutoLaneChangeBsmDelay")
     else:
       # No CarParams: clear all car-dependent params as safety default
@@ -213,22 +292,22 @@ class UIStateSP:
       self.params.remove("LateralJerkTorqueController")
       self.params.remove("AlphaLongitudinalEnabled")
 
-    # No longitudinal control: no experimental mode or DEC
-    if not has_long:
-      self.params.remove("ExperimentalMode")
-      self.params.remove("DynamicExperimentalControl")
+    # An unrecognized (mock) car has neither ICBM nor openpilot longitudinal. Keep the driver's cruise settings
+    # through one, so the real car still has them on the next drive.
+    mock_car = CP is not None and CP.brand == "mock"
 
     # ICBM: clear if not available or if full longitudinal control is active
     if self.CP_SP is not None:
       if not self.CP_SP.intelligentCruiseButtonManagementAvailable or has_long:
-        self.params.remove("IntelligentCruiseButtonManagement")
+        if not mock_car:
+          self.params.remove("IntelligentCruiseButtonManagement")
         self.has_icbm = False
     else:
       self.params.remove("IntelligentCruiseButtonManagement")
       self.has_icbm = False
 
     # Cruise features requiring longitudinal or ICBM
-    if not (has_long or self.has_icbm):
+    if not (has_long or self.has_icbm) and not mock_car:
       self.params.remove("CustomAccIncrementsEnabled")
       self.params.remove("SmartCruiseControlVision")
       self.params.remove("SmartCruiseControlMap")
@@ -239,31 +318,43 @@ class DeviceSP:
   def __init__(self):
     self._blocked_by_screensaver: bool = False
 
-  def _set_awake(self, on: bool, _ui_state=None):
+  def _set_awake(self, on: bool, _ui_state):
     self._blocked_by_screensaver = False
-
-    if _ui_state.boot_offroad_mode == 1 and not on:
-      _ui_state.params.put_bool("OffroadMode", True)
 
     if not on and _ui_state.screensaver_enabled:
       if _ui_state.screensaver.was_dismissed:
-        if gui_app.get_active_widget() == _ui_state.screensaver:
-          gui_app.pop_widget()
+        self.dismiss_screensaver(_ui_state)
       elif _ui_state.screensaver.is_active:
         self._blocked_by_screensaver = True
       else:
         _ui_state.screensaver.initialize()
         gui_app.push_widget(_ui_state.screensaver)
         self._blocked_by_screensaver = True
+    else:
+      self.dismiss_screensaver(_ui_state)
+
+    # blocked runs every frame, so write only when actually sleeping
+    if _ui_state.boot_offroad_mode == 1 and not on and not self._blocked_by_screensaver:
+      _ui_state.params.put_bool("OffroadMode", True)
+
+  def dismiss_screensaver(self, _ui_state) -> None:
+    if gui_app.get_active_widget() == _ui_state.screensaver:
+      gui_app.pop_widget()
+    self._blocked_by_screensaver = False
 
   @staticmethod
-  def set_onroad_brightness(_ui_state, awake: bool, cur_brightness: float) -> float:
+  def set_onroad_brightness(_ui_state, awake: bool, cur_brightness: float, auto_floor: float, backlight_min: float) -> float:
+    """The onroad brightness setting applied to the auto brightness. auto_floor is upstream's own lowest
+    auto level: an alert never shows darker than that, whatever the setting or the timer."""
     if not awake or not _ui_state.started:
       return cur_brightness
 
+    if _ui_state.sm['selfdriveState'].alertSize != log.SelfdriveState.AlertSize.none:
+      return max(auto_floor, cur_brightness)
+
     if _ui_state.onroad_brightness_timer != 0:
       if _ui_state.onroad_brightness == OnroadBrightness.AUTO_DARK:
-        return max(30.0, cur_brightness)
+        return max(backlight_min, cur_brightness)
       return cur_brightness
 
     # 0: Auto (Default), 1: Auto (Dark), 2: Screen Off
@@ -278,7 +369,19 @@ class DeviceSP:
     return float((_ui_state.onroad_brightness - 2) * 5)
 
   @staticmethod
-  def set_min_onroad_brightness(_ui_state, min_brightness: int) -> int:
+  def backlight_and_dim(brightness: float, backlight_min: float, dims: bool) -> tuple[int, float]:
+    """(backlight, UI dim) for a brightness. Where upstream dims the UI below the backlight's floor (mici,
+    whose panel can't show a lower backlight), sunnypilot's darker settings do the same. Elsewhere (tizi,
+    which upstream never dims) they drive the backlight itself, without drawing a full-screen overlay every
+    frame. 0 is screen off: the backlight off, nothing to dim."""
+    if brightness <= 0:
+      return 0, 0.0
+    if dims:
+      return round(max(brightness, backlight_min)), max(0.0, 1 - brightness / backlight_min)
+    return round(brightness), 0.0
+
+  @staticmethod
+  def set_min_onroad_brightness(_ui_state, min_brightness: float) -> float:
     if _ui_state.onroad_brightness == OnroadBrightness.AUTO_DARK:
       min_brightness = 10
 

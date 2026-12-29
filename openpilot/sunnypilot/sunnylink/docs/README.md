@@ -156,7 +156,7 @@ The tables below describe the **compiled** `settings_ui.json` schema — what th
 
 **Enablement rules**: Grayed out (disabled) when rules fail. Frontend shows a contextual badge explaining why.
 
-**Capability fields** (referenced in rules): `has_longitudinal_control`, `has_icbm`, `icbm_available`, `torque_allowed`, `brand`, `pcm_cruise`, `alpha_long_available`, `steer_control_type`, `enable_bsm`, `is_release`, `is_sp_release`, `is_development`, `tesla_has_vehicle_bus`, `has_stop_and_go`, `stock_longitudinal`
+**Capability fields** (referenced in rules): `has_longitudinal_control`, `has_icbm`, `icbm_available`, `torque_allowed`, `brand`, `pcm_cruise`, `alpha_long_available`, `steer_control_type`, `has_bsm`, `is_release`, `is_sp_release`, `is_development`, `tesla_has_vehicle_bus`, `has_stop_and_go`, `stock_longitudinal`
 
 ---
 
@@ -166,7 +166,7 @@ The tables below describe the **compiled** `settings_ui.json` schema — what th
 
 | Use this | When | Why |
 |---|---|---|
-| `offroad_only` | Param can only be safely changed when the car is parked. Most user-facing toggles. | Strictest. Frontend shows "device is driving" badge and disables the row. |
+| `offroad_only` | Param can only be safely changed when the car is parked. Most user-facing toggles. | Strictest. Frontend shows "device is driving" badge and disables the row. Sunnylink remote writes are also refused on the device while onroad (`sunnylinkd.py`, list derived from `settings_ui.json` at startup). |
 | `not_engaged` | Param can be changed while the car is started but only when sunnypilot/MADS is **not** actively driving. | Less strict than offroad. Matches Raylib `engaged = started AND (selfdriveState.enabled OR mads.enabled)`. Use for items the device must apply mid-drive (e.g. test maneuvers, longitudinal stock-vs-OP toggle). |
 | `param`-based | Behavior depends on another setting's value (parent toggle, mode selector, etc.). | Composes with `not`/`any`/`all` for arbitrary logic. |
 | `capability`-based | Behavior depends on the connected car or device (brand, longitudinal, hardware). | Resolved on the device from `CarParams` / hardware. See [`capabilities.py`](../capabilities.py) for the full field list. |
@@ -367,8 +367,8 @@ enablement:
 enablement:
   - type: any
     conditions:
-      - {type: param, key: ExperimentalMode, equals: true}
-      - {type: param, key: DynamicExperimentalControl, equals: true}
+      - {type: param, key: SmartCruiseControlVision, equals: true}
+      - {type: param, key: SmartCruiseControlMap, equals: true}
 ```
 
 **Mixed: capability AND param** (only on longitudinal cars when ShowAdvancedControls is on):
@@ -569,7 +569,7 @@ The schema response includes `capability_labels`, which map capability field nam
 The device defines these labels in `capabilities.py:CAPABILITY_LABELS`. Examples:
 
 - `has_longitudinal_control` → "sunnypilot longitudinal control"
-- `torque_allowed` → "torque steering (not available for angle steering vehicles)"
+- `torque_allowed` → "torque steering (not available for angle or curvature steering vehicles)"
 - `brand` → "Vehicle brand"
 
 ### Centralized param enforcement
@@ -581,5 +581,14 @@ Settings layouts should not duplicate these params.remove() calls. Instead, rely
 Example constraints in `_enforce_constraints()`:
 - Angle steering cars: remove `EnforceTorqueControl` and `NeuralNetworkLateralControl`
 - No CarParams: remove all car-dependent params
-- No longitudinal: remove `ExperimentalMode`
 - No ICBM: remove `IntelligentCruiseButtonManagement`
+
+`sunnylinkd.py` also enforces `offroad_only` at the Sunnylink remote write path. At startup it reads
+`settings_ui.json` (`sunnypilot/sunnylink/offroad_only.py`) and collects every setting whose enablement always
+requires `offroad_only`: a top-level rule, one inside an `all` group, or one on its section. A rule inside `any`
+or `not` does not count, since the setting can then be changed onroad (e.g. the torque override values while live
+override is on). While the device is onroad, `saveParams()` drops writes to those settings and logs each one; new
+`offroad_only` settings are covered as soon as the schema is recompiled.
+
+The device publishes `IsOffroad` and has no `IsOnroad`: reading a key missing from `params_keys.h` raises
+`UnknownKeyName`, so asking for `IsOnroad` would break every remote write.

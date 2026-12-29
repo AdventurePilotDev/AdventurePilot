@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import os
+import sys
+import threading
 import time
 
 from openpilot.cereal import messaging
-from openpilot.common.hardware import TICI
-from openpilot.common.realtime import Priority, config_realtime_process, set_core_affinity
+from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.main import MainLayout
 from openpilot.selfdrive.ui.mici.layouts.main import MiciMainLayout
@@ -13,11 +15,30 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 BIG_UI = gui_app.big_ui()
 
 
+def set_core_affinity(cores: set[int]):
+  # every thread follows the renderer: they take the GIL it needs, and on its core they only run while it waits for vsync.
+  # on another core, that core's realtime processes can preempt one holding the GIL, stalling the renderer for a frame
+  os.sched_setaffinity(0, cores)
+  for thread in threading.enumerate():
+    try:
+      if thread.native_id is not None:  # None until it's started
+        os.sched_setaffinity(thread.native_id, cores)
+    except ProcessLookupError:  # it's already gone
+      pass
+
+
 def main():
   cores = {5, }
-  # below plannerd and radard, which share core 5: above them, the UI's engage-time
-  # work starves the planning loop (matches xnor rx-dev)
-  config_realtime_process(0, Priority.CTRL_LOW - 1)
+  # the threads it starts don't inherit realtime priority, so they can't hold off the renderer
+  config_realtime_process(0, Priority.CTRL_HIGH)
+  if COMMA_HARDWARE:
+    os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(Priority.CTRL_HIGH))
+    try:
+      set_core_affinity(cores)
+    except OSError:  # offline in power save, the render loop moves us once it's back
+      pass
+  # a thread waiting for the GIL takes it from the one holding it after this long
+  sys.setswitchinterval(0.001)
 
   gui_app.init_window("UI")
   if BIG_UI:
@@ -32,9 +53,9 @@ def main():
 
     if should_render:
       # reaffine after power save offlines our core
-      if TICI and os.sched_getaffinity(0) != cores:
+      if COMMA_HARDWARE and os.sched_getaffinity(0) != cores:
         try:
-          set_core_affinity(list(cores))
+          set_core_affinity(cores)
         except OSError:
           pass
 

@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import subprocess
 
 from openpilot.selfdrive.ui.layouts.settings.software import SoftwareLayout
+from openpilot.selfdrive.ui.sunnypilot.branches import is_prebuilt_branch
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import HARDWARE
 from openpilot.system.ui.lib.application import gui_app
@@ -63,8 +64,8 @@ class SoftwareLayoutSP(SoftwareLayout):
 
     top_level_nodes = [TreeNode(b, {'display_name': b}) for b in top_level_branches if b in branches]
     remaining_branches = [b for b in branches if b not in top_level_branches]
-    prebuilt_nodes = [TreeNode(b, {'display_name': b}) for b in remaining_branches if b.endswith("-prebuilt")]
-    non_prebuilt_nodes = [TreeNode(b, {'display_name': b}) for b in remaining_branches if not b.endswith("-prebuilt")]
+    prebuilt_nodes = [TreeNode(b, {'display_name': b}) for b in remaining_branches if is_prebuilt_branch(b, branches)]
+    non_prebuilt_nodes = [TreeNode(b, {'display_name': b}) for b in remaining_branches if not is_prebuilt_branch(b, branches)]
 
     folders = [
       TreeFolder("", top_level_nodes),
@@ -73,7 +74,7 @@ class SoftwareLayoutSP(SoftwareLayout):
     ]
 
     def _on_branch_selected(result):
-      if result == DialogResult.CONFIRM and self._branch_dialog is not None:
+      if result == DialogResult.CONFIRM and isinstance(self._branch_dialog, TreeOptionDialog):
         selection = self._branch_dialog.selection_ref
         if selection:
           ui_state.params.put("UpdaterTargetBranch", selection)

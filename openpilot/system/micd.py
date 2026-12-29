@@ -15,6 +15,14 @@ SAMPLE_RATE = 16000
 SAMPLE_BUFFER = 800  # 50ms
 
 
+def patch_sounddevice(sd):
+  # TODO: remove once sounddevice uses np.reshape internally.
+  def sounddevice_array(buffer, channels, dtype):
+    return np.frombuffer(buffer, dtype=dtype).reshape(-1, channels)
+
+  sd._array = sounddevice_array
+
+
 @cache
 def get_a_weighting_filter():
   # Calculate the A-weighting filter
@@ -94,16 +102,24 @@ class Mic:
 
         self.measurements = self.measurements[FFT_SAMPLES:]
 
-  @retry(attempts=10, delay=3)
+  # The sound card can take ~30 s after manager starts us to register (sound.target on mici), which used to exhaust
+  # the old 10 x 3 s budget by ~2 s and crash micd/soundd for the whole drive. Allow ~2 min before giving up, and log
+  # the real PortAudio error each attempt (retry() only prints it to stdout, which never reaches the logs).
+  @retry(attempts=40, delay=3)
   def get_stream(self, sd):
-    # reload sounddevice to reinitialize portaudio
-    sd._terminate()
-    sd._initialize()
-    return sd.InputStream(channels=1, samplerate=SAMPLE_RATE, callback=self.callback, blocksize=SAMPLE_BUFFER)
+    try:
+      # reload sounddevice to reinitialize portaudio
+      sd._terminate()
+      sd._initialize()
+      return sd.InputStream(channels=1, samplerate=SAMPLE_RATE, callback=self.callback, blocksize=SAMPLE_BUFFER)
+    except Exception as e:
+      cloudlog.warning(f"micd get_stream failed, retrying: {e!r}")
+      raise
 
   def micd_thread(self):
     # sounddevice must be imported after forking processes
     import sounddevice as sd
+    patch_sounddevice(sd)
 
     with self.get_stream(sd) as stream:
       cloudlog.info(f"micd stream started: {stream.samplerate=} {stream.channels=} {stream.dtype=} {stream.device=}, {stream.blocksize=}")

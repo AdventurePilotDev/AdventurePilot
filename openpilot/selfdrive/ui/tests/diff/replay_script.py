@@ -138,21 +138,25 @@ def setup_update_available(available: bool = True) -> None:
     params.remove("UpdaterTargetBranch")
 
 
+def set_updater_state(state: str) -> None:
+  Params().put("UpdaterState", state, block=True)
+
+
 def setup_calibration_params() -> None:
   params = Params()
-  # live calibration
-  calib = messaging.new_message('liveCalibration')
-  calib.liveCalibration.calStatus = log.LiveCalibrationData.Status.calibrated
-  calib.liveCalibration.rpyCalib = [0.0, math.radians(2.5), math.radians(-1.2)]
+  # camera calibration
+  calib = messaging.new_message('extrinsicsCalibration')
+  calib.extrinsicsCalibration.calStatus = log.ExtrinsicsCalibration.Status.calibrated
+  calib.extrinsicsCalibration.rpyCalib = [0.0, math.radians(2.5), math.radians(-1.2)]
   params.put("CalibrationParams", calib.to_bytes(), block=True)
-  # live delay
-  delay = messaging.new_message('liveDelay')
-  delay.liveDelay.calPerc = 75
+  # lateral delay
+  delay = messaging.new_message('lateralDelay')
+  delay.lateralDelay.calPerc = 75
   params.put("LiveDelay", delay.to_bytes(), block=True)
-  # live torque parameters
-  torque = messaging.new_message('liveTorqueParameters')
-  torque.liveTorqueParameters.useParams = True
-  torque.liveTorqueParameters.calPerc = 60
+  # lateral torque parameters
+  torque = messaging.new_message('lateralTorqueParameters')
+  torque.lateralTorqueParameters.useParams = True
+  torque.lateralTorqueParameters.calPerc = 60
   params.put("LiveTorqueParameters", torque.to_bytes(), block=True)
 
 
@@ -298,7 +302,7 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   toggle_cases: Cases = [
     lambda: click(times=3, wait_after=FAST_CLICK),  # first toggle is personality, which has 3 states
-    None, None, None, None, None, None,  # skip other toggles to save time
+    None, None, None,  # skip other toggles to save time
     lambda: click(times=2, wait_after=FAST_CLICK),  # test final toggle (enable openpilot)
   ]
 
@@ -312,12 +316,13 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
     None,
     click,  # update
     explore_setting,  # pairing (just open and close)
+    None, None, None,  # metric, record cabin camera, record mic
     lambda: explore_setting(
       # training guide
       lambda: swipe_left(width * 2), click,  # first page, click next
       lambda: swipe_left(width * 2), swipe_down  # second page, go back (TODO: make driver cam preview work)
     ),
-    None,  # TODO: preview driver camera; enabling this causes MultiplePublishersError later in onroad alert tests
+    None,  # TODO: preview cabin camera; enabling this causes MultiplePublishersError later in onroad alert tests
     lambda: explore_setting(swipe_left),  # terms & conditions (swipe to view QR code)
     lambda: explore_setting(lambda: swipe_up(height * 3), lambda: swipe_down(height * 3)),  # regulatory info
     lambda: run_actions(click, lambda: swipe_left(width)),  # reset calibration confirm (goes back automatically)
@@ -344,7 +349,7 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
     lambda: scroll_through_cases(device_cases),
     lambda: script.wait(WAIT_SHORT),  # software
     lambda: script.wait(WAIT_SHORT),  # pairing
-    lambda: run_actions(lambda: swipe_up(height * 3), lambda: swipe_down(height * 3)),  # firehose (scroll down and back up)
+    lambda: run_actions(lambda: swipe_left(width * 3), lambda: swipe_right(width * 3)),  # firehose (scroll through cards and back)
     lambda: scroll_through_cases(developer_cases),
   ]
 
@@ -360,12 +365,13 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
     params = Params()
     main_layout._alerts_layout._pending_params = ({"UpdaterNewDescription": params.get("UpdaterNewDescription")} |
                                                   {alert_data.key: params.get(alert_data.key) for alert_data in main_layout._alerts_layout.sorted_alerts})
-    main_layout._alerts_layout._update_state()
+    main_layout._alerts_layout._refresh_state()
 
-  swipe_right(width, wait_after=WAIT_SHORT)  # open alerts
-  script.setup(setup_offroad_alerts_and_refresh)  # show alerts
+  script.setup(setup_offroad_alerts_and_refresh)  # show alerts pill
+  script.click(width - 60, height - 20, wait_after=WAIT_SHORT)  # open alerts
   swipe_up(height)  # scroll alerts
-  swipe_left(width, wait_after=WAIT_SHORT)  # close alerts
+  swipe_down()  # back to the top
+  swipe_down(wait_after=WAIT_SHORT)  # close alerts
 
   # === Settings === #
   click()  # open settings
@@ -399,14 +405,9 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   def do_onboarding() -> None:
     """Click through the training guide and close."""
-    from openpilot.selfdrive.ui.layouts.onboarding import STEP_RECTS
-    step = 0
-    for step_rect in STEP_RECTS:
-      if step < len(STEP_RECTS) - 1:
-        script.click(int(step_rect.x), int(step_rect.y), wait_after=FAST_CLICK)
-      else:
-        script.click(950, 900)  # On the last step, click Finish instead of restart
-      step += 1
+    from openpilot.selfdrive.ui.layouts.training_guide import STEP_RECTS
+    for r in STEP_RECTS:
+      script.click(int(r.x + r.width / 2), int(r.y + r.height / 2), wait_after=FAST_CLICK)
 
   def type_keyboard() -> None:
     """Types 8 characters using the big keyboard to test different layouts and interactions."""
@@ -477,11 +478,13 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   # === Settings - Toggles ===
   script.click(278, 600)
-  script.click(1200, 280)  # expand experimental mode description
 
   # === Settings - Software ===
   script.setup(lambda: setup_update_available(False), wait_after=0)  # start with no update available
   script.click(278, 720)  # software
+  script.setup(lambda: set_updater_state("checking..."))  # updater mid-check
+  script.setup(lambda: set_updater_state("downloading..."))  # updater mid-download
+  script.setup(lambda: set_updater_state("idle"), wait_after=0)
   for _ in range(2):
     script.click(720, 120)  # toggle current release notes
   script.setup(setup_update_available)  # set update available

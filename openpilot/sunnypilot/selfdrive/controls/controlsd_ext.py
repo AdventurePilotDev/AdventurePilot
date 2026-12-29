@@ -16,7 +16,9 @@ from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.blinker_pause_lateral import BlinkerPauseLateral
+from openpilot.sunnypilot.selfdrive.controls.lib.lane_centering import LaneCenteringController
 from openpilot.sunnypilot.selfdrive.controls.lib.latcontrol_torque_v0 import LatControlTorque as LatControlTorqueV0
+from openpilot.sunnypilot.selfdrive.controls.lib.rivian_offtrack import RivianOfftrack
 
 
 class ControlsExt(ModelStateBase):
@@ -26,6 +28,11 @@ class ControlsExt(ModelStateBase):
     self.params = params
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
+    self.lane_centering = LaneCenteringController(params)
+    self.rivian_offtrack = RivianOfftrack(CP, params)
+    self.lat_active = False
+    self._lead_frame = -1
+    self._leads: tuple[dict, dict] = ({}, {})
 
     cloudlog.info("controlsd_ext is waiting for CarParamsSP")
     self.CP_SP = messaging.log_from_bytes(params.get("CarParamsSP", block=True), custom.CarParamsSP)
@@ -35,28 +42,26 @@ class ControlsExt(ModelStateBase):
     self.pm_services_ext = ['carControlSP']
 
   def initialize_lateral_control(self, lac, CI, dt):
-    enforce_torque_control = self.params.get_bool("EnforceTorqueControl")
-    torque_versions = self.params.get("TorqueControlTune")
-    if not enforce_torque_control:
-      if self.CP.lateralTuning.which() == 'torque':
-        return LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)  # FIXME-SP: revert when upstream fixes tuning issues with v1
-      return lac
-
-    if torque_versions == 0.0:  # v0
+    if self.CP.lateralTuning.which() == 'torque' and self.params.get("TorqueControlTune") == 0.0:
       return LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
-    else:
-      return lac
+    return lac
 
   def get_params_sp(self, sm: messaging.SubMaster) -> None:
     if time.monotonic() - self._param_update_time > PARAMS_UPDATE_PERIOD:
       self.blinker_pause_lateral.get_params()
+      self.lane_centering.get_params()
+      self.rivian_offtrack.get_params()
 
       if self.CP.lateralTuning.which() == 'torque':
-        self.lat_delay = get_lat_delay(self.params, sm["liveDelay"].lateralDelay)
+        self.lat_delay = get_lat_delay(self.params, sm["lateralDelay"].lateralDelay)
 
       self._param_update_time = time.monotonic()
 
   def get_lat_active(self, sm: messaging.SubMaster) -> bool:
+    self.lat_active = self._get_lat_active(sm)
+    return self.lat_active
+
+  def _get_lat_active(self, sm: messaging.SubMaster) -> bool:
     if self.blinker_pause_lateral.update(sm['carState']):
       return False
 
@@ -68,43 +73,60 @@ class ControlsExt(ModelStateBase):
     return bool(sm['selfdriveState'].active)
 
   @staticmethod
-  def get_lead_data(_lead, src: log.RadarState.LeadData) -> None:
-    _lead.dRel = src.dRel
-    _lead.yRel = src.yRel
-    _lead.vRel = src.vRel
-    _lead.aRel = src.deprecated.aRel
-    _lead.vLead = src.vLead
-    _lead.dPath = src.deprecated.dPath
-    _lead.vLat = src.deprecated.vLat
-    _lead.vLeadK = src.vLeadK
-    _lead.aLeadK = src.aLeadK
-    _lead.fcw = src.deprecated.fcw
-    _lead.status = src.present
-    _lead.aLeadTau = src.aLeadTau
-    _lead.modelProb = src.modelProb
-    _lead.radar = src.radar
-    _lead.radarTrackId = src.radarTrackId
+  def get_lead_data(src: log.RadarState.LeadData) -> dict:
+    return {
+      'dRel': src.dRel,
+      'yRel': src.yRel,
+      'vRel': src.vRel,
+      'aRel': src.deprecated.aRel,
+      'vLead': src.vLead,
+      'dPath': src.deprecated.dPath,
+      'vLat': src.deprecated.vLat,
+      'vLeadK': src.vLeadK,
+      'aLeadK': src.aLeadK,
+      'fcw': src.deprecated.fcw,
+      'status': src.present,
+      'aLeadTau': src.aLeadTau,
+      'modelProb': src.modelProb,
+      'radar': src.radar,
+      'radarTrackId': src.radarTrackId,
+    }
 
   def state_control_ext(self, sm: messaging.SubMaster) -> custom.CarControlSP:
-    CC_SP = custom.CarControlSP.new_message()
-
-    self.get_lead_data(CC_SP.leadOne, sm['radarState'].leadOne)
-    self.get_lead_data(CC_SP.leadTwo, sm['radarState'].leadTwo)
+    if sm.recv_frame['radarState'] != self._lead_frame:
+      self._lead_frame = sm.recv_frame['radarState']
+      self._leads = (self.get_lead_data(sm['radarState'].leadOne), self.get_lead_data(sm['radarState'].leadTwo))
 
     # MADS state
     mads_src = sm['selfdriveStateSP'].mads
-    CC_SP.mads.state = mads_src.state
-    CC_SP.mads.enabled = mads_src.enabled
-    CC_SP.mads.active = mads_src.active
-    CC_SP.mads.available = mads_src.available
+    mads = {
+      'state': mads_src.state,
+      'enabled': mads_src.enabled,
+      'active': mads_src.active,
+      'available': mads_src.available,
+    }
 
     # ICBM state
     icbm_src = sm['selfdriveStateSP'].intelligentCruiseButtonManagement
-    CC_SP.intelligentCruiseButtonManagement.state = icbm_src.state
-    CC_SP.intelligentCruiseButtonManagement.sendButton = icbm_src.sendButton
-    CC_SP.intelligentCruiseButtonManagement.vTarget = icbm_src.vTarget
+    icbm = {
+      'state': icbm_src.state,
+      'sendButton': icbm_src.sendButton,
+      'vTarget': icbm_src.vTarget,
+    }
 
-    return CC_SP
+    # Lane centering, for the on-screen indicator only
+    lane_centering = {
+      'active': bool(self.lane_centering.active),
+      'holding': bool(self.lane_centering.holding),
+      'correction': float(self.lane_centering.correction),
+      'offset': float(self.lane_centering.center_error),
+      'clipped': bool(self.lane_centering.clipped),
+      'singleLine': bool(self.lane_centering.single_line),
+      'lineSide': int(self.lane_centering.line_side),
+    }
+
+    return custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
+                                           intelligentCruiseButtonManagement=icbm, laneCentering=lane_centering)
 
   @staticmethod
   def publish_ext(CC_SP: custom.CarControlSP, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:

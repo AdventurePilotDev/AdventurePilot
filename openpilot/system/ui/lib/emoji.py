@@ -1,55 +1,64 @@
-import io
-import re
 import functools
 from importlib.resources import as_file
 
-from PIL import Image, ImageDraw, ImageFont
-import pyray as rl
+import numpy as np
+import raylib_nb as rl
+from openpilot.system.ui.lib.application import ASSETS_DIR
 
-from openpilot.system.ui.lib.application import FONT_DIR
+# Noto Color Emoji at 72px (default skin tone) and region flags, as RGBA arrays keyed by codepoints ("1f468_200d_1f469").
+# Built by selfdrive/assets/build_emoji.py. Fonts can't draw color, so labels draw these over placeholder characters instead
+EMOJI_FILE = "emoji.npz"
+PLACEHOLDER = 0xE000  # private use area
 
-_cache: dict[str, rl.Texture] = {}
+_textures: dict[str, rl.Texture] = {}
 
-EMOJI_REGEX = re.compile(
-"""[\U0001F600-\U0001F64F
-\U0001F300-\U0001F5FF
-\U0001F680-\U0001F6FF
-\U0001F1E0-\U0001F1FF
-\U00002700-\U000027BF
-\U0001F900-\U0001F9FF
-\U00002600-\U000026FF
-\U00002300-\U000023FF
-\U00002B00-\U00002BFF
-\U0001FA70-\U0001FAFF
-\U0001F700-\U0001F77F
-\u2640-\u2642
-\u2600-\u2B55
-\u200d
-\u23cf
-\u23e9
-\u231a
-\ufe0f
-\u3030
-]+""".replace("\n", ""),
-  flags=re.UNICODE
-)
 
 @functools.cache
-def _load_emoji_font() -> ImageFont.FreeTypeFont:
-  with as_file(FONT_DIR.joinpath("NotoColorEmoji.ttf")) as font_path:
-    return ImageFont.truetype(io.BytesIO(font_path.read_bytes()), 109)
+def _archive() -> np.lib.npyio.NpzFile:
+  with as_file(ASSETS_DIR.joinpath(EMOJI_FILE)) as path:
+    return np.load(path)  # reads each emoji on first use
 
-def find_emoji(text):
-  return [(m.start(), m.end(), m.group()) for m in EMOJI_REGEX.finditer(text)]
 
-def emoji_tex(emoji):
-  if emoji not in _cache:
-    img = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    draw.text((0, 0), emoji, font=_load_emoji_font(), embedded_color=True)
-    with io.BytesIO() as buffer:
-      img.save(buffer, format="PNG")
-      l = buffer.tell()
-      buffer.seek(0)
-      _cache[emoji] = rl.load_texture_from_image(rl.load_image_from_memory(".png", buffer.getvalue(), l))
-  return _cache[emoji]
+@functools.cache
+def _emoji() -> dict[str, str]:
+  return {"".join(chr(int(c, 16)) for c in key.split("_")): key for key in _archive().files}
+
+
+def replace_emoji(text: str, font_chars: set[str]) -> tuple[str, dict[str, str]]:
+  """Swaps each emoji for two placeholder characters, which take up about an emoji's width.
+  Returns the new text and the emoji to draw for each placeholder."""
+  if font_chars.issuperset(text):
+    return text, {}
+
+  emoji = _emoji()
+  max_len = max(map(len, emoji))
+  found: dict[str, str] = {}
+  out = []
+  i = 0
+  while i < len(text):
+    for n in range(min(max_len * 2, len(text) - i), 0, -1):
+      seq = text[i:i + n]
+      key = "".join(ch for ch in seq if ch != "️" and not 0x1F3FB <= ord(ch) <= 0x1F3FF)
+      # a character we can draw as text stays text, unless it asks for emoji style
+      if key in emoji and (len(key) > 1 or key not in font_chars or "️" in seq):
+        placeholder = chr(PLACEHOLDER + len(found))
+        found[placeholder] = emoji[key]
+        out.append(placeholder * 2)
+        i += n
+        break
+    else:
+      # skip emoji style selectors and skin tones (only the default tone ships)
+      if text[i] != "️" and not 0x1F3FB <= ord(text[i]) <= 0x1F3FF:
+        out.append(text[i])
+      i += 1
+  return "".join(out), found
+
+
+def emoji_texture(key: str) -> rl.Texture:
+  if key not in _textures:
+    rgba = np.ascontiguousarray(_archive()[key])
+    texture = rl.load_texture_from_image(rl.Image(None, rgba.shape[1], rgba.shape[0], 1, rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8))
+    rl.update_texture(texture, rgba)
+    rl.set_texture_filter(texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+    _textures[key] = texture
+  return _textures[key]

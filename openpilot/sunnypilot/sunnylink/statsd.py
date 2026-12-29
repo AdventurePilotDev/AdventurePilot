@@ -65,6 +65,7 @@ def sp_stats(end_event):
     'MadsSteeringMode',
     'MadsUnifiedEngagementMode',
     'ModelManager_ActiveBundle',
+    'ModelManager_ActiveBundleChestnut',
     'ModelManager_Favs',
     'EnableSunnylinkUploader',
     'SunnylinkEnabled',
@@ -109,7 +110,7 @@ def stats_main(end_event):
       res += f",{k}={str(v)}"
     res += " "
 
-    if isinstance(value, float):
+    if not isinstance(value, dict):
       value = {'value': value}
 
     for k, v in value.items():

@@ -20,13 +20,12 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.spinner import Spinner
 from openpilot.common.version import is_prebuilt
 from openpilot.sunnypilot.mapd import MAPD_PATH, MAPD_BIN_DIR
-import openpilot.system.sentry as sentry
 
 VERSION = "v1.12.0"
 URL = f"https://github.com/pfeiferj/openpilot-mapd/releases/download/{VERSION}/mapd"
 
 
-def update_installed_version(version: str, params: Params = None) -> None:
+def update_installed_version(version: str, params: Params | None = None) -> None:
   if params is None:
     params = Params()
 
@@ -87,7 +86,7 @@ class MapdInstallManager:
     # Delete temp file if the process was not successful.
     if temp_file.exists():
       temp_file.unlink()
-    logging.error("Failed to download file after all retries")
+    logging.getLogger("mapd").error("Failed to download file after all retries")
 
   def get_installed_version(self) -> str:
     return str(self._params.get("MapdVersion") or "")
@@ -136,9 +135,7 @@ class MapdInstallManager:
                              f"Boot will continue in {5 - i}s...")
         time.sleep(1)
 
-      sentry.init(sentry.SentryProject.SELFDRIVE)
       traceback.print_exc()
-      sentry.capture_exception()
 
 
 if __name__ == "__main__":
