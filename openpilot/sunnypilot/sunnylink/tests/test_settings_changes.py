@@ -11,6 +11,7 @@ and additive — they do not replace the broader test_settings_schema.py.
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
 from typing import Any
@@ -131,6 +132,28 @@ class TestMadsBrandGates(OpenpilotTestCase):
     assert item is not None
     assert _references_capability_field(item.get("enablement"), "brand")
 
+  def test_rivian_enhanced_mads_toggle_has_rivian_gate(self, schema):
+    """RivianEnhancedMads sets the panda safety param, so it is Rivian-only, offroad-only and needs an onroad cycle."""
+    item = _find_item(schema, "RivianEnhancedMads")
+    assert item is not None
+    assert item.get("widget") == "toggle"
+    assert item.get("needs_onroad_cycle") is True
+    assert _references_capability_field(item.get("enablement"), "brand")
+    assert any(r.get("type") == "offroad_only" for r in item.get("enablement", []))
+
+  def test_mads_min_engage_speed_needs_rivian_enhanced_mads(self, schema):
+    """The minimum engage speed is part of "Use enhanced Rivian MADS"."""
+    item = _find_item(schema, "MadsMinEngageSpeed")
+    assert item is not None
+    assert {"type": "param", "key": "RivianEnhancedMads", "equals": True} in item.get("enablement", [])
+
+  def test_rivian_enable_angle_steering_has_rivian_gate(self, schema):
+    """RivianEnableAngleSteering must be a Rivian-only toggle."""
+    item = _find_item(schema, "RivianEnableAngleSteering")
+    assert item is not None
+    assert item.get("widget") == "toggle"
+    assert _references_capability_field(item.get("enablement"), "brand")
+
 
 class TestTestManeuversSection(OpenpilotTestCase):
   def test_lateral_maneuver_mode_in_test_maneuvers(self, schema):
@@ -163,7 +186,7 @@ class TestValidator(OpenpilotTestCase):
   def test_validator_accepts_real_json(self):
     """settings_ui.json validates against settings_ui.schema.json."""
     try:
-      import jsonschema
+      jsonschema = importlib.import_module("jsonschema")
     except ImportError:
       self.skipTest("jsonschema not installed")
     with open(DEFINITION_PATH) as f:
@@ -207,17 +230,13 @@ class TestSpuriousOffroadGatesDropped(OpenpilotTestCase):
     assert item is not None
     assert "offroad_only" not in _flatten_rule_types(item.get("enablement"))
 
-  def test_dynamic_experimental_has_no_offroad_only(self, schema):
-    item = _find_item(schema, "DynamicExperimentalControl")
-    assert item is not None
-    assert "offroad_only" not in _flatten_rule_types(item.get("enablement"))
-
 
 class TestNotEngagedReplacement(OpenpilotTestCase):
   @parameterized.expand([
     "AlphaLongitudinalEnabled",
     "ToyotaEnforceStockLongitudinal",
     "ToyotaStopAndGoHack",
+    "ToyotaTSS2Smooth",
   ], names=["key"])
   def test_offroad_only_replaced_with_not_engaged(self, schema, key):
     """These items should use not_engaged, not offroad_only."""
@@ -226,3 +245,39 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     rule_types = _flatten_rule_types(item.get("enablement"))
     assert "offroad_only" not in rule_types, f"{key} still uses offroad_only"
     assert "not_engaged" in rule_types, f"{key} missing not_engaged"
+
+
+class TestSpeedLimitAssistRivian(OpenpilotTestCase):
+  def _assist_option(self, schema):
+    item = _find_item(schema, "SpeedLimitMode")
+    assert item is not None
+    return next(o for o in item["options"] if o["value"] == 3)
+
+  def test_assist_not_blocked_for_rivian(self, schema):
+    """Issue #23: Assist is available on Rivian with openpilot longitudinal (cap mode), so no Rivian rule on it."""
+    assert "rivian" not in json.dumps(self._assist_option(schema).get("enablement", []))
+
+  def test_assist_still_needs_longitudinal(self, schema):
+    """Stock-longitudinal Rivians stay blocked through the generic longitudinal / ICBM rule."""
+    assert _references_capability_field(self._assist_option(schema).get("enablement"), "has_longitudinal_control")
+
+
+class TestSpeedLimitCustomOffsets(OpenpilotTestCase):
+  def test_custom_offset_type_option(self, schema):
+    item = _find_item(schema, "SpeedLimitOffsetType")
+    assert item is not None
+    assert any(o["value"] == 3 for o in item["options"])
+
+  def test_every_table_entry_is_editable(self, schema):
+    """Issue #23: one drive-at setting per limit, from the limit up to 20% above it, in steps of 2 km/h or 1 mph."""
+    for is_metric, limits, step in ((True, range(20, 151, 10), 2), (False, range(10, 96, 5), 1)):
+      for limit in limits:
+        key = f"SpeedLimitCustom{'Kph' if is_metric else 'Mph'}{limit}"
+        item = _find_item(schema, key)
+        assert item is not None, f"{key} not found"
+        assert (item["min"], item["max"], item["step"]) == (limit, round(limit * 1.2), step)
+        assert {"type": "param", "key": "IsMetric", "equals": is_metric} in item.get("visibility", [])
+
+  def test_value_offset_hidden_for_custom(self, schema):
+    item = _find_item(schema, "SpeedLimitValueOffset")
+    assert {"type": "param_compare", "key": "SpeedLimitOffsetType", "op": "<", "value": 3} in item.get("visibility", [])

@@ -1,0 +1,587 @@
+name: Build Prebuilt (ARM)
+
+# Test of the GitHub-hosted ARM runner option for prebuilt builds (replaces the self-hosted
+# comma 3X tici runner -- see E:\appcb\agnos_container_runner_research.md).
+#
+#   push to ci-arm -> build job on ubuntu-24.04-arm (GitHub-hosted, free for public repos,
+#                     4 vCPU / 16 GB RAM / 14 GB SSD) -> publish job (ubuntu-24.04) force-pushes
+#                     the prebuilt branch in this repo
+#
+# Public pipeline (2026-11-28): push upcoming/<target> -> this builds upcoming/<target>-pre -> the
+# 3X bench (bench-only runner) runs all three harness lanes and posts bench/* statuses on the
+# source commit -> PR upcoming/<target> -> <target>, merged after the checks and a manual drive.
+# *-src pushes publish <tier> (dev-src -> dev, dev-a-src -> dev-a, stg-src -> stg, ...); since 2026-11-29
+# dev and dev-a are prebuilts like the other tiers. Ported from rawsignal/openpilot ci-arm,
+# where it builds main -> main-pre; the old self-hosted 3X (tici) runner is retired.
+#
+# The build runs inside a container imported from the AGNOS system image pinned by the BUILT
+# branch (openpilot/common/hardware/comma/agnos.json) -- i.e. the exact rootfs the device runs.
+# glibc/Python/venv/clang parity is therefore by construction. No QEMU: the runner is arm64,
+# so the container runs natively.
+#
+# Safety carried over from build-prebuilt.yaml (the proven 3X build):
+#   - LFS: release-manifest copy means .gitattributes never enters the tree + hard pointer guard.
+#   - RUNPATH: build in /data/openpilot (the device's RUNTIME path) via a bind mount.
+#   - Same scons targets, same ffmpeg vendoring, same NEEDED-lib / LFS / size guards.
+#
+# Differences from the 3X build:
+#   - no powersave toggling (hosted runner), ephemeral $RUNNER_TEMP mounts, fresh runner per job
+#   - AGNOS image re-derived from the branch manifest each run, cached as the ~962 MB .xz while
+#     the manifest hash is unchanged
+#   - 14 GB disk: .xz deleted after decompression, sparse after conversion, raw after docker
+#     import; workspace source + build tree deleted inside the build; docker rmi after the build.
+#     df -h logged at each phase.
+#   - the 6 GPU model pkls are built by scons on tinygrad's mock QCOM device (DEV=MOCK+QCOM, the a630
+#     compiler native on the aarch64 rootfs, the device CPU as host-program target), the same way
+#     sunnypilot's own model CI builds them. Since 2026-11-29; before, a headless capture pipeline
+#     patched the old tinygrad's internals and cached its pkls as release assets.
+
+on:
+  push:
+    branches: ['upcoming/**', '*-src']
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "Branch to build (default: the branch the run is dispatched on)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_BRANCH: ${{ github.event.inputs.source_branch || github.ref_name }}
+  BUILD_DIR: "/data/openpilot"  # MUST equal the device's runtime path (RUNPATH)
+  OUTPUT_DIR: ${{ github.workspace }}/output
+  SCONS_CACHE_DIR: ${{ github.workspace }}/release/ci/scons_cache
+  CACHEDB: "/data/cache/tinygrad/cache.db"
+  XDG_CACHE_HOME: "/data/cache"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: build-arm-${{ github.event.inputs.source_branch || github.ref_name }}
+      cancel-in-progress: false
+    outputs:
+      source_sha: ${{ steps.meta.outputs.sha }}
+      build_version: ${{ steps.buildver.outputs.version }}
+    steps:
+      - name: Runner state (disk + emergency-free candidates)
+        run: |
+          df -h /
+          # If a run dies on disk, the documented emergency free (manual, from the UI) is:
+          #   sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/dotnet
+          ls -d /usr/local/lib/android /opt/hostedtoolcache /usr/share/dotnet 2>/dev/null || true
+          docker version --format 'docker {{.Server.Version}}' 2>/dev/null || echo "docker: not preinstalled"
+
+      - name: "Prepare temp dirs (runner-owned: docker bind mounts + cache paths)"
+        run: |
+          mkdir -p "${RUNNER_TEMP}/opbuild" "${RUNNER_TEMP}/cache/tinygrad" "${RUNNER_TEMP}/venv" /tmp/agnos
+
+      - name: Checkout source branch (submodules + LFS, shallow)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          ref: ${{ env.SOURCE_BRANCH }}
+
+      - name: LFS pull (guarantee real bytes, not pointers)
+        run: git lfs pull
+
+      - name: Record source commit
+        id: meta
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          df -h /
+
+      - name: Resolve AGNOS system image from branch manifest
+        id: agnos
+        run: |
+          MANIFEST=openpilot/common/hardware/comma/agnos.json
+          URL=$(jq -r '.[] | select(.name=="system") | .url' "$MANIFEST")
+          HASH=$(jq -r '.[] | select(.name=="system") | .hash' "$MANIFEST")
+          HASH_RAW=$(jq -r '.[] | select(.name=="system") | .hash_raw' "$MANIFEST")
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "hash_raw=$HASH_RAW" >> "$GITHUB_OUTPUT"
+          echo "AGNOS_HASH=$HASH_RAW" >> "$GITHUB_ENV"
+          echo "AGNOS system image: $URL"
+
+      - name: Cache AGNOS .xz (restore)
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/agnos/system.img.xz
+          key: agnos-xz-${{ steps.agnos.outputs.hash }}
+
+      - name: Download + decompress AGNOS .xz
+        id: agnosdl
+        run: |
+          set -e
+          if [ -f /tmp/agnos/system.img.xz ]; then
+            echo "restored .xz from cache"
+            echo "dl=0" >> "$GITHUB_OUTPUT"
+          else
+            curl -fSL --retry 5 --retry-delay 5 -o /tmp/agnos/system.img.xz "${{ steps.agnos.outputs.url }}"
+            echo "dl=1" >> "$GITHUB_OUTPUT"
+          fi
+          xz -dk -T0 /tmp/agnos/system.img.xz   # -k keeps the .xz (cached below)
+          # hash = sha256 of the DECOMPRESSED (still-sparse) image (agnos.py StreamingDecompressor);
+          # hash_raw = sha256 of the UNSPARSIFIED raw image. No manifest hash exists for the .xz.
+          echo "${{ steps.agnos.outputs.hash }}  /tmp/agnos/system.img" | sha256sum -c -
+          df -h /
+
+      - name: Save AGNOS .xz cache (fresh download only)
+        if: steps.agnosdl.outputs.dl == '1'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/agnos/system.img.xz
+          key: agnos-xz-${{ steps.agnos.outputs.hash }}
+
+      - name: Free .xz (14 GB disk)
+        run: rm -f /tmp/agnos/system.img.xz
+      - name: Convert sparse -> raw (simg2img first; hash_raw check is the proof)
+        run: |
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          command -v simg2img >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq android-sdk-libsparse-utils; }
+          # NOTE: this AGNOS image is the LE sequential sparse variant (agnos.py unsparsify()).
+          # If simg2img misparses the chunk layout, the hash_raw check below catches it and the
+          # Python fallback (an exact mirror of agnos.py) takes over.
+          if simg2img /tmp/agnos/system.img /tmp/agnos/system.raw.img && \
+             echo "${{ steps.agnos.outputs.hash_raw }}  /tmp/agnos/system.raw.img" | sha256sum -c -; then
+            echo "OK: simg2img output matches hash_raw"
+          else
+            echo "::warning::simg2img failed or mismatched -- using Python unsparsify (agnos.py algorithm)"
+            rm -f /tmp/agnos/system.raw.img
+            python3 "${RUNNER_TEMP}/agnos_unsparsify.py"
+            echo "${{ steps.agnos.outputs.hash_raw }}  /tmp/agnos/system.raw.img" | sha256sum -c -
+            echo "OK: Python fallback output matches hash_raw"
+          fi
+          rm -f /tmp/agnos/system.img   # sparse no longer needed
+          df -h /
+
+      - name: Import rootfs as docker image (loop-mount RO + tar pipe, no intermediate files)
+        run: |
+          set -e
+          command -v docker >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq docker.io; }
+          if ! sudo docker info >/dev/null 2>&1; then sudo systemctl enable --now docker; fi
+          sudo mkdir -p /mnt/agnos
+          sudo mount -o loop,ro /tmp/agnos/system.raw.img /mnt/agnos
+          # sudo on tar matters: the rootfs has root-only files
+          sudo tar -C /mnt/agnos --numeric-owner -cf - . | docker import - ap-agnos:local
+          sudo umount /mnt/agnos
+          rm -f /tmp/agnos/system.raw.img
+          docker images
+          df -h /
+
+      - name: Smoke test AGNOS container (this IS the device userspace)
+        run: |
+          docker run --rm --platform linux/arm64 ap-agnos:local bash -lc '
+            echo "AGNOS: $(cat /VERSION)"
+            test -f /AGNOS && echo "/AGNOS present (SConstruct COMMA_HARDWARE path)"
+            /usr/local/venv/bin/python --version
+            clang --version | head -1
+            uv --version
+            rsync --version | head -1
+            nproc
+          '
+
+      - name: Cache SCons
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SCONS_CACHE_DIR }}
+          key: scons-${{ runner.os }}-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}-${{ github.sha }}
+          restore-keys: |
+            scons-${{ runner.os }}-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}
+            scons-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache tinygrad
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/cache
+          key: tgrad-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}-${{ env.AGNOS_HASH }}-${{ github.sha }}
+          restore-keys: |
+            tgrad-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}-${{ env.AGNOS_HASH }}
+            tgrad-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}
+
+      - name: Compute venv cache key
+        id: venvkey
+        run: echo "lockhash=$(git hash-object uv.lock)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache venv
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/venv
+          key: venv-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}-${{ env.AGNOS_HASH }}-${{ steps.venvkey.outputs.lockhash }}
+          restore-keys: |
+            venv-${{ runner.arch }}-${{ env.SOURCE_BRANCH }}-${{ env.AGNOS_HASH }}
+      - name: Write helper scripts (Python unsparsify fallback + in-container build)
+        run: |
+          # Quoted heredocs: no expansion by the runner shell. Bodies sit at the block-scalar base
+          # indent, so they land at column 0 in the scripts.
+          cat > "${RUNNER_TEMP}/agnos_unsparsify.py" <<'AGNOSP'
+          #!/usr/bin/env python3
+          # AGNOS sparse -> raw. Mirror of openpilot/common/hardware/comma/agnos.py unsparsify() --
+          # the device's own parser. Format (verified on the real image): 28-byte LE file header
+          # (magic 0xed26ff3a, major, minor, fh_sz, ch_sz, blk_sz, total_blks, total_chunks, crc)
+          # + 12-byte chunk headers <H2xI4x> (type, reserved, out_blocks, +4 pad), sequential
+          # layout (no start offset). Types: 0xcac1 raw, 0xcac2 fill, 0xcac3 dontcare.
+          import os
+          import struct
+          SRC, DST = "/tmp/agnos/system.img", "/tmp/agnos/system.raw.img"
+          CHUNK = struct.Struct("<H2xI4x")
+          with open(SRC, "rb") as f, open(DST, "wb") as out:
+              magic, major, minor, fh_sz, ch_sz, blk, total_blks, nchunks, crc = struct.unpack("<IHHHHIIII", f.read(28))
+              assert magic == 0xed26ff3a, f"bad magic {magic:#x}"
+              assert (major, minor) == (1, 0), (major, minor)
+              pos = 0
+              for i in range(nchunks):
+                  ct, ob = CHUNK.unpack(f.read(12))
+                  if ct == 0xcac1:      # raw: payload follows in the file
+                      data = f.read(ob * blk)
+                      assert len(data) == ob * blk, f"chunk {i} truncated"
+                      out.write(data)
+                  elif ct == 0xcac2:    # fill: 4-byte pattern repeated across the block
+                      pat = f.read(4) * (blk // 4)
+                      left = ob
+                      while left:
+                          n = min(left, 1024)
+                          out.write(pat * n)
+                          left -= n
+                  elif ct == 0xcac3:    # dontcare: yields nothing
+                      pass
+                  else:
+                      raise SystemExit(f"chunk {i}: unhandled sparse chunk type {ct:#06x}")
+                  pos += ob * blk
+                  if i % 1000 == 0:
+                      print(f"  chunk {i}/{nchunks} pos={pos} bytes", flush=True)
+              if pos < total_blks * blk:
+                  tail = total_blks * blk - pos
+                  print(f"  dontcare shortfall {tail} bytes -> zero pad", flush=True)
+                  out.write(b"\x00" * tail)
+          print(f"done: {os.path.getsize(DST)} bytes", flush=True)
+          AGNOSP
+          cat > "${RUNNER_TEMP}/ap_build.sh" <<'APBUILD'
+          #!/bin/bash
+          set -euo pipefail
+
+          # --- environment (mirrors the 3X workflow's "Set environment variables") ---
+          export UV_PROJECT_ENVIRONMENT=/root/venv
+          unset VIRTUAL_ENV
+          mkdir -p /data/cache/tinygrad
+          cd /workspace
+          # Runner checks out as uid 1001, the container runs as root -> git's
+          # dubious-ownership check rejects /workspace. release_files.py runs `git ls-files`.
+          git config --global --add safe.directory /workspace
+          echo "=== disk at container start ==="; df -h /data /workspace 2>/dev/null || df -h
+          # --extra tools: SConstruct imports bzip2/ncurses unconditionally (see 3X workflow comment)
+          # sdists with C extensions (spidev, via pandacan) build with the image's clang: AGNOS python's sysconfig
+          # names aarch64-linux-gnu-gcc, which the image does not ship. Scoped to uv sync; scons sets its own compiler.
+          CC=clang CXX=clang++ LDSHARED="clang -shared" uv sync --frozen --extra tools --python /usr/local/venv/bin/python
+          export VIRTUAL_ENV="${UV_PROJECT_ENVIRONMENT}"
+          export PATH="${VIRTUAL_ENV}/bin:${PATH}"
+
+          # --- setup (mirrors "Setup build environment"; powersave dropped -- no device governor) ---
+          BUILD_DIR=/data/openpilot
+          find "${BUILD_DIR}" -mindepth 1 -delete 2>/dev/null || true
+
+          # --- build (same targets/flags as the 3X workflow) ---
+          export PYTHONPATH="${BUILD_DIR}"
+          # Copy only release-manifest files (this is why .gitattributes never enters the tree).
+          ./tools/release/release_files.py | tr '\n' '\0' | rsync -rRl --from0 --files-from=- . "${BUILD_DIR}/"
+          # stamp the build version before scons, so the UI, swaglog and initData all show the same number
+          echo "#define SUNNYPILOT_VERSION \"${AP_BUILD_VERSION}\"" > "${BUILD_DIR}/openpilot/sunnypilot/common/version.h"
+          echo "=== build version: ${AP_BUILD_VERSION}"
+
+          # --- model pkls: scons builds all 6 on tinygrad's mock QCOM device ---
+          # The container has no /dev/kgsl-3d0. Since the 2026-11 tinygrad (sunnypilot sync 5966b94504) the QCOM
+          # device has a mock interface, and sunnypilot's own model CI compiles with it (build-default-models.yaml):
+          # DEV=MOCK+QCOM, the a630 compiler (libllvm-qcom, native on this aarch64 AGNOS rootfs), and the device's
+          # CPU as the target of the host programs, so every PROGRAM carries a device-runnable BINARY.
+          # BUILD_DIR copy only. The real proof is the 3X bench, which runs these pkls on an a630.
+          SC="${BUILD_DIR}/openpilot/selfdrive/modeld/SConscript"
+          sed -i "s|^  tg_flags = 'DEV=QCOM IMAGE=1|  tg_flags = 'DEV=MOCK+QCOM HCQ_RUNTIME_DEV=CPU:LLVM:arm64,cortex-a75,fp-armv8,sha2,lse,neon,crc,aes IMAGE=1|" "$SC"
+          # compile_onnx already runs the model 5 times to check its outputs are deterministic; skip the timing runs
+          # on the emulator, as sunnypilot's CI does
+          sed -i "s|--benchmark-runs 1')|--benchmark-runs 0')|" "$SC"
+          grep -q "benchmark-runs 0')" "$SC" || { echo "::error::modeld SConscript benchmark-runs patch failed"; exit 1; }
+          n=$(grep -c "DEV=MOCK+QCOM HCQ_RUNTIME_DEV=CPU:LLVM:arm64" "$SC" || true)
+          [ "$n" = "1" ] || { echo "::error::modeld SConscript mock-QCOM patch failed (count=$n, want 1)"; exit 1; }
+          # the mock driver lives in tinygrad's test tree (test.mockgpu), which the release copy leaves out and the
+          # workspace delete below removes: keep a copy outside both
+          rm -rf /tmp/tgmock && mkdir -p /tmp/tgmock/test
+          cp /workspace/tinygrad_repo/test/__init__.py /tmp/tgmock/test/
+          cp -r /workspace/tinygrad_repo/test/mockgpu /tmp/tgmock/test/
+          export PYTHONPATH="${PYTHONPATH}:/tmp/tgmock"
+          # the a630 emulator uses mesa (tinymesa); same pin as sunnypilot's setup-qcom-mock action
+          CC=clang CXX=clang++ LDSHARED="clang -shared" uv pip install --python "${VIRTUAL_ENV}/bin/python" -q tinymesa==25.2.7.2 zstandard
+          "${VIRTUAL_ENV}/bin/python" -c "import test.mockgpu.mockgpu, tinygrad.runtime.autogen.mesa, tinygrad.runtime.autogen.llvm_qcom; print('mock QCOM ready')"
+
+          # Free the workspace source now: nothing after this reads it (verified: SConstruct and
+          # every SConscript never invoke git; the ffmpeg libs come from the venv, not the tree).
+          # Keep release/ (the scons cache_dir), output/ and prebuilt.tar.gz (build output) --
+          # the runner disk is 14 GB.
+          find /workspace -mindepth 1 -maxdepth 1 \
+            ! -name release ! -name output ! -name prebuilt.tar.gz \
+            -exec rm -rf {} +
+          echo "=== disk after workspace source delete ==="; df -h /data /workspace 2>/dev/null || df -h
+
+          # msgq_repo/SConscript picks the Vision IPC backend at BUILD time: visionbuf_ion.cc only if
+          # /dev/ion exists, else the /dev/shm fallback. The container has no /dev/ion, and a shm build
+          # crashes camerad on-device (config_ife assert: the ISP can't DMA into shm buffers). scons only
+          # checks existence, so a placeholder file is enough. Guarded after the build (ION guard below).
+          [ -e /dev/ion ] || touch /dev/ion
+          test -e /dev/ion
+
+          cd "${BUILD_DIR}"
+          sed -i '/from .board.jungle import PandaJungle, PandaJungleDFU/s/^/#/' panda/__init__.py
+
+          echo "Building sunnypilot's modeld_v2..."
+          scons -j"$(nproc)" cache_dir=/workspace/release/ci/scons_cache --minimal openpilot/sunnypilot/modeld_v2
+          echo "Building sunnypilot's locationd..."
+          scons -j2 cache_dir=/workspace/release/ci/scons_cache --minimal openpilot/sunnypilot/selfdrive/locationd
+          echo "Building openpilot's locationd..."
+          scons -j"$(nproc)" cache_dir=/workspace/release/ci/scons_cache --minimal openpilot/selfdrive/locationd
+          echo "Building rest of sunnypilot..."
+          scons -j"$(nproc)" cache_dir=/workspace/release/ci/scons_cache --minimal
+          # comma-deps-ffmpeg is a SHARED build: libav* RPATH points into THIS venv, a path no
+          # tester's device has. Ship the three libs next to the binaries ($ORIGIN is on their RPATH).
+          FFMPEG_LIB=$(python3 -c 'import ffmpeg; print(ffmpeg.LIB_DIR)')
+          echo "Vendoring ffmpeg libs from ${FFMPEG_LIB}"
+          cp -av "${FFMPEG_LIB}"/libavformat.so.* "${FFMPEG_LIB}"/libavcodec.so.* "${FFMPEG_LIB}"/libavutil.so.* \
+                 "${BUILD_DIR}/openpilot/system/loggerd/"
+          touch "${BUILD_DIR}/prebuilt"
+
+          # --- tests: Jetlink without the hardware ---
+          # Here, not on a dev machine: our adapter's tests import manager, msgq and params, which only this
+          # compiled tree has. Fails the build: they catch what a sync breaks silently (a modeld losing its Jetlink
+          # calls, the adapter drifting from the pinned jetlink's interface, a hook that raises with no jetlink).
+          #   ours:    the adapter against jetlink's fork kit (jetlink.openpilot.testing), both modelds' seams
+          #   jetlink: its own openpilot-side suite at the commit we pin (fakes only, no USB)
+          # pytest isn't in uv.lock; install it into the build venv only (the output tree never sees it).
+          uv pip install --quiet --python "${VIRTUAL_ENV}/bin/python" 'pytest>=8,<10' 'pytest-mock>=3.14,<4'
+          export PYTHONDONTWRITEBYTECODE=1
+          # The tests run on a copy of the tree outside /data: jetlink's test guard fails any test that opens a path
+          # under /data/ (on a device, its own params and tree), the build has to sit at /data/openpilot for its
+          # RUNPATHs, and pytest and the importer resolve symlinks, so a link outside /data isn't enough. Hard links
+          # where the filesystem allows (no space), else a real copy.
+          TESTROOT=$(mktemp -d)
+          APT="${TESTROOT}/openpilot"
+          cp -al "${BUILD_DIR}" "${APT}" 2>/dev/null || { rm -rf "${APT}"; rsync -a --exclude=.git "${BUILD_DIR}/" "${APT}/"; }
+          # the submodule package links launch_chffrplus.sh makes on the device (opendbc, msgq, jetlink, ...)
+          PKGLINKS="${TESTROOT}/pkgs"; mkdir "${PKGLINKS}"
+          for r in msgq opendbc rednose teleoprtc tinygrad jetlink; do ln -sfn "${APT}/${r}_repo/${r}" "${PKGLINKS}/${r}"; done
+          # /AGNOS makes openpilot (and jetlink) take the comma code paths, which read the device tree and sysfs a
+          # container doesn't have. The build is done, so set it aside while the tests run: they take their PC
+          # paths, as on a dev machine, on AGNOS's own Python and libraries. Put back before the output guards.
+          mv /AGNOS /AGNOS.tests-aside
+          # tinygrad on CPU: on a PC path it otherwise walks /sys/bus/pci for a GPU, which the guard counts too
+          export DEV=CPU CPU=1
+          echo "=== Jetlink tests: adapter ==="
+          (cd "${TESTROOT}" && PYTHONPATH="${APT}:${PKGLINKS}" python -m pytest -q -p no:cacheprovider \
+            --rootdir="${APT}" "${APT}/openpilot/sunnypilot/jetlink_adapter/tests")
+          echo "=== Jetlink tests: jetlink's openpilot side ==="
+          (cd "${APT}/jetlink_repo" && PYTHONPATH=. python -m pytest -q -p no:cacheprovider tests/openpilot)
+          mv /AGNOS.tests-aside /AGNOS
+          rm -rf "${TESTROOT}"; unset PYTHONDONTWRITEBYTECODE DEV CPU
+
+          # --- prepare output (same exclusions as the 3X workflow) ---
+          OUTPUT_DIR=/workspace/output
+          rm -rf "${OUTPUT_DIR}"
+          mkdir -p "${OUTPUT_DIR}"
+          rsync -am \
+            --exclude='.sconsign.dblite' \
+            --exclude='*.a' \
+            --exclude='*.o' \
+            --exclude='*.os' \
+            --exclude='*.pyc' \
+            --exclude='moc_*' \
+            --exclude='__pycache__' \
+            --exclude='Jenkinsfile' \
+            --exclude='**/release/' \
+            --exclude='**/.github/' \
+            --exclude='**/selfdrive/ui/replay/' \
+            --exclude='**/__pycache__/' \
+            --exclude='/workspace/release/ci/scons_cache' \
+            --exclude='**/.git/' \
+            --exclude='**/.gitattributes' \
+            --exclude='**/SConstruct' \
+            --exclude='**/SConscript' \
+            --exclude='**/.venv/' \
+            --exclude='openpilot/selfdrive/modeld/models/*driving*.onnx' \
+            --exclude='openpilot/third_party/*x86*' \
+            --exclude='openpilot/third_party/*Darwin*' \
+            --delete-excluded \
+            --chown=comma:comma \
+            "${BUILD_DIR}/" "${OUTPUT_DIR}/"
+
+          # Free the build tree (outputs already staged into OUTPUT_DIR) before the tar -- 14 GB disk.
+          find "${BUILD_DIR}" -mindepth 1 -delete
+          echo "=== disk after build-tree delete ==="; df -h /data /workspace 2>/dev/null || df -h
+
+          # --- guard: every shared lib the binaries need must be resolvable (verbatim from 3X workflow) ---
+          fail=0
+          while read -r bin; do
+            head -c 4 "$bin" | grep -q ELF || continue
+            d=$(dirname "$bin")
+            dirs=("$d")
+            for p in $(readelf -d "$bin" 2>/dev/null | grep -oP 'Library (runpath|rpath): \[\K[^]]+' | tr ':' '\n'); do
+              p=${p//\$ORIGIN/$d}
+              case "$p" in /data/openpilot/*) p="${OUTPUT_DIR}${p#/data/openpilot}" ;; esac
+              dirs+=("$p")
+            done
+            for need in $(readelf -d "$bin" 2>/dev/null | grep -oP 'Shared library: \[\K[^]]+'); do
+              case "$need" in
+                libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libstdc++.so.*|libgcc_s.so.*) continue ;;
+              esac
+              found=0
+              for p in "${dirs[@]}"; do
+                if [ -e "$p/$need" ]; then found=1; break; fi
+              done
+              if [ "$found" = "0" ] && { [ -e "/usr/lib/$need" ] || [ -e "/lib/$need" ]; }; then found=1; fi
+              if [ "$found" = "0" ] && /sbin/ldconfig -p 2>/dev/null | grep -q " $need "; then found=1; fi
+              if [ "$found" = "0" ]; then
+                echo "::error::${bin} needs ${need}, which the device's loader will not find"
+                readelf -d "$bin" 2>/dev/null | grep -E 'runpath|rpath' | sed 's/^/    /'
+                fail=1
+              fi
+            done
+          done < <(find "${OUTPUT_DIR}" -type f -perm -u+x)
+          [ "$fail" = "0" ] || exit 1
+          echo "OK: every NEEDED shared lib resolves on-device."
+
+          # --- guard: Vision IPC must be the ION build (see the /dev/ion placeholder above) ---
+          CAMERAD="${OUTPUT_DIR}/openpilot/system/camerad/camerad"
+          test -f "$CAMERAD" || { echo "::error::camerad missing from build output"; exit 1; }
+          if ! grep -aq '/dev/ion' "$CAMERAD" || grep -aq 'msgq_visionbuf_' "$CAMERAD"; then
+            echo "::error::camerad was built with the /dev/shm Vision IPC backend (no ION): no camera on-device"
+            exit 1
+          fi
+          echo "OK: camerad uses the ION Vision IPC backend."
+
+          # --- guard: fail on any LFS pointer stub / oversized file (verbatim from 3X workflow) ---
+          if grep -rlIE "^version https://git-lfs\.github\.com/spec/v1" "${OUTPUT_DIR}" > /tmp/lfs_ptrs.txt; then
+            echo "::error::LFS pointer stubs found in build output (would brick the device):"
+            cat /tmp/lfs_ptrs.txt
+            exit 1
+          fi
+          if find "${OUTPUT_DIR}" -type f -size +99M | grep -q .; then
+            echo "::error::file(s) >99MB in output (GitHub push would reject them):"
+            find "${OUTPUT_DIR}" -type f -size +99M -exec ls -lh {} +
+            exit 1
+          fi
+          echo "OK: no LFS pointer stubs or oversized files in output."
+
+          # --- guard: the 6 model pkls exist in the output tree ---
+          n=$(find "${OUTPUT_DIR}/openpilot/selfdrive/modeld/models" -name '*.pkl' -size +1k | wc -l)
+          find "${OUTPUT_DIR}/openpilot/selfdrive/modeld/models" -name '*.pkl' -exec ls -l {} +
+          [ "$n" -ge 6 ] || { echo "::error::only $n model pkls in the output tree, want >= 6"; exit 1; }
+
+          # --- tar ---
+          tar czf /workspace/prebuilt.tar.gz -C "${OUTPUT_DIR}" .
+          ls -la /workspace/prebuilt.tar.gz
+          APBUILD
+          chmod +x "${RUNNER_TEMP}/ap_build.sh"
+
+      - name: Compute build version
+        id: buildver
+        run: |
+          # sunnypilot's scheme: every tested/dev build carries its build number (date + CI run), the stable
+          # tiers keep the release number in version.h. Shown on the device (Settings > Software), in swaglog
+          # and in the route's initData.
+          case "${SOURCE_BRANCH}" in
+            rel-src|rel-a-src) V=$(sed -n 's/^#define SUNNYPILOT_VERSION "\(.*\)"$/\1/p' openpilot/sunnypilot/common/version.h) ;;
+            *) V="$(date -u '+%Y.%m.%d')-${{ github.run_number }}" ;;
+          esac
+          [ -n "$V" ] || { echo "::error::could not determine the build version"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build version: $V"
+
+      - name: Build in AGNOS container
+        run: |
+          df -h /
+          docker run --rm --platform linux/arm64 \
+            -e CI=true \
+            -e HOME=/root \
+            -e UV_PROJECT_ENVIRONMENT=/root/venv \
+            -e CACHEDB="${CACHEDB}" \
+            -e XDG_CACHE_HOME="${XDG_CACHE_HOME}" \
+            -e AP_BUILD_VERSION="${{ steps.buildver.outputs.version }}" \
+            -v "${GITHUB_WORKSPACE}:/workspace" \
+            -v "${RUNNER_TEMP}/opbuild:/data/openpilot" \
+            -v "${RUNNER_TEMP}/cache:/data/cache" \
+            -v "${RUNNER_TEMP}/venv:/root/venv" \
+            -v "${RUNNER_TEMP}/ap_build.sh:/build.sh:ro" \
+            ap-agnos:local bash /build.sh
+
+      - name: Release docker image + build dir (14 GB disk)
+        run: |
+          sudo docker rmi -f ap-agnos:local || true
+          sudo find "${RUNNER_TEMP}/opbuild" -mindepth 1 -delete 2>/dev/null || true
+          df -h /
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuilt
+          path: prebuilt.tar.gz
+  publish:
+    needs: [ build ]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-arm-${{ github.event.inputs.source_branch || github.ref_name }}
+      cancel-in-progress: true
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: prebuilt
+
+      - name: Untar prebuilt
+        run: |
+          mkdir -p ${{ env.OUTPUT_DIR }}
+          tar xzf prebuilt.tar.gz -C ${{ env.OUTPUT_DIR }}
+
+      - name: Configure Git
+        run: |
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
+
+      - name: Publish prebuilt (upcoming/<x> -> upcoming/<x>-pre, <tier>-src -> <tier>)
+        env:
+          SRC: ${{ github.event.inputs.source_branch || github.ref_name }}
+          REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          case "$SRC" in
+            upcoming/*|main) DEV_BRANCH="${SRC}-pre" ;;
+            *-src)   DEV_BRANCH="${SRC%-src}" ;;
+            *)       DEV_BRANCH="${SRC}-prebuilt" ;;
+          esac
+          VERSION="${{ needs.build.outputs.build_version }}"
+          GIT_ORIGIN="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          echo "[-] publishing ${SRC} -> ${DEV_BRANCH} on ${REPO}"
+          cd ${{ env.OUTPUT_DIR }}
+          # LFS safety (belt + suspenders): no .gitattributes => `git add` cannot re-pointerize.
+          find . -name .gitattributes -delete
+          # Final pre-commit guard (anchored to the pointer's `version` first line; see 3X workflow).
+          if grep -rlIE "^version https://git-lfs\.github\.com/spec/v1" . > /tmp/lfs_ptrs.txt; then
+            echo "::error::LFS pointer stubs present at publish time:"; cat /tmp/lfs_ptrs.txt; exit 1
+          fi
+          git init -q
+          git remote add origin "$GIT_ORIGIN"
+          git fetch -q origin "$DEV_BRANCH" \
+            || (git checkout -b "$DEV_BRANCH" && git commit -q --allow-empty -m "initial prebuilt" && git push -u origin "$DEV_BRANCH")
+          git add -f .
+          DATETIME=$(date '+%Y-%m-%dT%H:%M:%S')
+          git commit -q -a -m "prebuilt v${VERSION}
+          source branch: ${SRC}
+          date: ${DATETIME}
+          source commit: ${SOURCE_SHA}
+          "
+          git branch -M "$DEV_BRANCH"
+          git push -f origin "$DEV_BRANCH"

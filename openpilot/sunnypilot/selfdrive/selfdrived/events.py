@@ -9,7 +9,7 @@ from openpilot.cereal import log, custom
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, \
-  NoEntryAlert, EmptyAlert, ImmediateDisableAlert, EngagementAlert, NormalPermanentAlert, AlertCallbackType, wrong_car_mode_alert
+  NoEntryAlert, EmptyAlert, ImmediateDisableAlert, EngagementAlert, AlertCallbackType, wrong_car_mode_alert
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.common.hardware import HARDWARE
 
@@ -181,10 +181,6 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Controls Mismatch: Lateral"),
   },
 
-  EventNameSP.experimentalModeSwitched: {
-    ET.WARNING: NormalPermanentAlert("Experimental Mode Switched", duration=1.5)
-  },
-
   EventNameSP.wrongCarModeAlertOnly: {
     ET.WARNING: wrong_car_mode_alert,
   },
@@ -249,6 +245,74 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.none, AudibleAlert.prompt, 3.),
   },
 
+  # Rivian angle-steering hold-to-confirm toggle. Phase is driven by CarController via a param and
+  # mapped to these events in car_specific.py: pending phases are re-emitted every frame; transient
+  # phases are emitted once on the edge (their duration controls display). All ET.PERMANENT so they
+  # show through any MADS state.
+  EventNameSP.rivianAngleDeactivated: {
+    ET.PERMANENT: Alert(
+      "Angle steering deactivated.",
+      "Using only torque steering.",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 3.),
+  },
+
+  EventNameSP.rivianAngleReactivated: {
+    ET.PERMANENT: Alert(
+      "Angle steering reactivated",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 1.5),
+  },
+
+  EventNameSP.rivianHoldToDeactivate: {
+    ET.PERMANENT: Alert(
+      "Hold wheel to deactivate angle steering",
+      "",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .3),
+  },
+
+  EventNameSP.rivianHoldToReactivate: {
+    ET.PERMANENT: Alert(
+      "Hold wheel to reactivate angle steering",
+      "",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.none, .3),
+  },
+
+  EventNameSP.rivianDeactivateTimeout: {
+    ET.PERMANENT: Alert(
+      "Angle steering not deactivated - timeout",
+      "",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.refuse, 3.),
+  },
+
+  EventNameSP.rivianActivateTimeout: {
+    ET.PERMANENT: Alert(
+      "Angle steering not activated - timeout",
+      "",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.refuse, 3.),
+  },
+
+  EventNameSP.rivianDeactivateCanceled: {
+    ET.PERMANENT: Alert(
+      "Angle steering deactivation canceled",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.),
+  },
+
+  EventNameSP.rivianActivateCanceled: {
+    ET.PERMANENT: Alert(
+      "Angle steering reactivation canceled",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.none, 2.),
+    },
+
   EventNameSP.laneChangeRoadEdge: {
     ET.WARNING: Alert(
       "Lane Change Unavailable: Road Edge",
@@ -263,5 +327,29 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
+  },
+
+  EventNameSP.jetlinkReady: {
+    ET.PERMANENT: Alert(
+      "Jetlink Ready",
+      "Disengage fully to switch",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 3.),
+  },
+
+  EventNameSP.jetlinkLinkLost: {
+    ET.PERMANENT: Alert(
+      "Jetlink Lost",
+      "Small model driving",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 5.),
+  },
+
+  EventNameSP.jetlinkChime: {
+    ET.PERMANENT: Alert(
+      "Jetlink Active",
+      "",
+      AlertStatus.normal, AlertSize.small,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 1.),
   },
 }

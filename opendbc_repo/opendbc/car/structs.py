@@ -50,7 +50,7 @@ def auto_dataclass(cls=None, /, **kwargs):
 
 class StrEnum(_StrEnum):
   @staticmethod
-  def _generate_next_value_(name, *args):
+  def _generate_next_value_(name, start, count, last_values):
     # auto() defaults to name.lower()
     return name
 
@@ -153,6 +153,8 @@ class CarControlSP:
     correction: float = auto_field()
     offset: float = auto_field()
     clipped: bool = auto_field()
+    singleLine: bool = auto_field()
+    lineSide: int = auto_field()
 
   @auto_dataclass
   class Param:

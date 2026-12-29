@@ -1,33 +1,37 @@
 import numpy as np
 from opendbc.can import CANPacker
-from opendbc.car import Bus
-from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
+from opendbc.car import Bus, structs
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
-from opendbc.car.rivian.riviancan import create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status
-from opendbc.car.rivian.torque_rt import TorqueRtLimiter
+from opendbc.car.rivian.angle_toggle import AngleSteerToggle
+from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP  # noqa: F401
+from opendbc.car.rivian.riviancan import create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status, create_acm_status
+from opendbc.car.rivian import steer_tune
+from opendbc.car.rivian.standstill_hold import StandstillHold
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from opendbc.sunnypilot.car.rivian.mads import MadsCarController
+from opendbc.sunnypilot.car.rivian.values import RivianSafetyFlagsSP
 
-MAX_ANGLE_DEG = 90
-MAX_ANGLE_FRAMES = 89
-BLIP_FRAMES = 2
-# Right turns require more torque to achieve equivalent lateral acceleration (measured asymmetry on R1T/R1S 2023)
-# Above this wheel angle the rack is saturated >75% of the time (route data); cap output so the
-# controller can recover from saturation faster when geometry eases
-HIGH_ANGLE_THRESHOLD_DEG = 90
-HIGH_ANGLE_CAP_FRAC = 0.95
+GearShifter = structs.CarState.GearShifter
 
-# A latched EPAS ToiFlt does not time out: the EPAS ignored torque for 59 s and 75 s on route
-# 2bba20cd6136cc27/0000007a--9d80d483b8 while openpilot showed engaged. It clears ~20 ms after any frame with the
-# TOI request low (5 of 5 times on that route), so release the request for a blip once it has latched. Not while the
-# panda is still refusing torque frames: the EPAS loses 0x120 again and the fault comes straight back.
-TOI_CLEAR_LATCH_FRAMES = 3       # ToiFlt seen this many frames in a row before releasing
-TOI_CLEAR_QUIET_FRAMES = 5       # and no panda refusal for this many frames
-TOI_CLEAR_RETRY_FRAMES = 50      # at most one release every 0.5 s while it stays latched
-# A release is itself a blip. Two blips inside one 250 ms panda interval leave its real-time reference older than
-# TorqueRtLimiter allows for, and the resume is refused, so keep every release at least this far from any other blip.
-TOI_CLEAR_BLIP_GAP_FRAMES = 30
+# single-panda xnor-box branch: angle stream on the car-side bus only. (The dual-intercept
+# variant mirrors these on bus 4 for the EPAS 2-of-2 voter - see archive/unified-4h.)
+ANGLE_TX_BUSES = (0,)
+
+# single-sided hysteresis on the "always torque below speed" threshold: enter torque immediately
+# below the set speed (the guarantee the feature exists for), release only once 3 mph above it so
+# cruise ripple at min-speed ~= set speed cannot chatter the tint / forced-torque channel.
+LOW_SPEED_TORQUE_HYST_MS = 3 * CV.MPH_TO_MS
+
+# MADS modes in which the panda revokes lateral on a brake press (mads.h, MADS_DISENGAGE_REASON_BRAKE)
+BRAKE_DROPS_LATERAL = ALTERNATIVE_EXPERIENCE.MADS_DISENGAGE_LATERAL_ON_BRAKE | ALTERNATIVE_EXPERIENCE.MADS_PAUSE_LATERAL_ON_BRAKE
+
+# The stock ACM answers an ACC stalk press within ~30 ms when it takes it. If it hasn't after this long, it declined.
+ACM_ENGAGE_TIMEOUT_FRAMES = 50  # 0.5 s
+# The stock ACM refuses ACC below this speed unless it has a lead
+ACM_MIN_ENGAGE_SPEED = 20 * CV.MPH_TO_MS
 
 
 class CarController(CarControllerBase, MadsCarController):
@@ -41,84 +45,144 @@ class CarController(CarControllerBase, MadsCarController):
     # set here when a driver ACC engage request was hidden from the ACM; card reads and clears it
     self.engage_request_blocked = False
     self.engage_request_prev = False
-    self.angle_limit_counter = 0
+    # set here when the ACM declined a driver ACC engage press that openpilot passed on; card reads and clears it.
+    # 'notReady': the ACM was not ready (ACM_FaultSupervisorState != 0), 'lowSpeed': below its minimum speed, no lead
+    self.engage_request_refused = None
+    self.engage_press_frames = 0
+    self.engage_press_not_ready = False
+    self.engage_press_low_speed = False
     self.cancel_frames = 0
-    self.rt_limiter = TorqueRtLimiter()  # keeps torque requests inside the panda's real-time check
-    # releasing the TOI request to clear a latched EPAS ToiFlt
-    self.toi_fault_frames = 0
-    self.frames_since_refusal = TOI_CLEAR_QUIET_FRAMES
-    self.toi_clear_frames = 0    # release frames still to send
-    self.toi_clear_cooldown = 0
+    self.standstill_hold = StandstillHold(CP.stopAccel)  # keeps the brake on at a stop until a real move-off
+    self.angle_harness = bool(CP.flags & RivianFlags.ANGLE_HARNESS)
 
-  def _toi_clear_release(self, CS, lka_act_toi: bool) -> bool:
-    """True on the frames where the TOI request must be released to clear a latched EPAS ToiFlt. The release goes out
-    as a blip (torque 0, request low), which the panda accepts at any time: it is not a steer_req mismatch."""
-    if not self.mads.lat_active:
-      self.toi_fault_frames = 0
-      self.toi_clear_frames = 0
-      self.toi_clear_cooldown = 0
-      return False
-    self.toi_fault_frames = self.toi_fault_frames + 1 if getattr(CS, "toi_fault", False) else 0
-    self.toi_clear_cooldown = max(self.toi_clear_cooldown - 1, 0)
-    if (self.toi_clear_frames == 0 and self.toi_clear_cooldown == 0 and self.toi_fault_frames >= TOI_CLEAR_LATCH_FRAMES and
-        self.frames_since_refusal >= TOI_CLEAR_QUIET_FRAMES and lka_act_toi and
-        self.rt_limiter.frames_since_blip >= TOI_CLEAR_BLIP_GAP_FRAMES):
-      self.toi_clear_frames = BLIP_FRAMES
-      self.toi_clear_cooldown = TOI_CLEAR_RETRY_FRAMES
-      # the release also serves the high-angle blip, so restart that count: the next one is a full interval away
-      self.angle_limit_counter = 0
-    if self.toi_clear_frames > 0:
-      self.toi_clear_frames -= 1
-      return True
-    return False
+    # lazy openpilot import: opendbc must stay importable standalone (safety test suite). Used to
+    # poll the driver's angle-steering toggle intent / master switch; None outside a device so tests run.
+    try:
+      from openpilot.common.params import Params
+      self._params = Params()
+    except Exception:
+      self._params = None
+
+    # steering tune (Advanced Controls), torque control only: the settings' torque cap and rates only when card set
+    # the panda's extended limits for this drive (sunnypilot interfaces), otherwise stock (steer_tune.py)
+    tune = steer_tune.STOCK
+    if not self.angle_harness and self._params is not None:
+      extended = bool(CP_SP.safetyParam & RivianSafetyFlagsSP.EXTENDED_TORQUE)
+      tune = steer_tune.for_controller(extended, lambda k: self._params.get(k, return_default=True))
+    self.erc = ExternalController(CP, tune)
+
+    # angle-steering hold-to-confirm toggle (angle hardware only)
+    self._angle_toggle = AngleSteerToggle()
+    self._angle_req_last = False
+    self._angle_tap = False
+    self._angle_master_on = True
+    self._angle_eff_last = False
+    self._angle_phase_last = 0
+    self._angle_sat_last = None  # None sentinel: first frame always writes, seeding the param so a
+                                 # stale True from a prior boot cannot latch the warning on
+    # "always torque below speed" setting (mph param -> m/s, 0 = off) and its latched state
+    self._angle_min_speed_ms = 0.0
+    self._low_speed_torque = False
+    if self._params is not None:
+      self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
+      self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
+
+  def update_live_params(self, roll, angle_offset_deg, stiffness_factor, steer_ratio):
+    self.erc.roll = roll
+    self.erc.angle_offset_deg = angle_offset_deg
+    # only the curvature -> angle conversion tracks the learned plant; the limiters stay on VM_safety.
+    # Same clamp controlsd applies before feeding its own VehicleModel.
+    self.erc.VM.update_params(max(stiffness_factor, 0.1), max(steer_ratio, 0.1))
 
   def update(self, CC, CC_SP, CS, now_nanos):
-    MadsCarController.update(self, CC, CC_SP, CS)
+    MadsCarController.update_mads(self, CC, CC_SP, CS)
+    # Stop steering on this frame's brake press when MADS drops lateral on the brake. The panda reads the
+    # pedal straight off the bus and revokes lateral at once, a few frames before carControl catches up,
+    # and rejects every 0x110 still asking for angle in between. The EPAS sees those missing frames as a
+    # counter jump and latches EPAS_Angle_Control_Cntr_Err ("LKAS Fault: Restart the car"), seen on a brake
+    # at walking pace with the angle channel active (route f4741a2f2621ce11/00000011--86a8e0bc99 seg 5).
+    # Agreeing with the panda here keeps the 0x110 stream unbroken, as the 0x160 path below already does.
+    if self.mads.lat_active and CS.out.brakePressed and (self.CP.alternativeExperience & BRAKE_DROPS_LATERAL):
+      self.mads = self.mads._replace(lat_active=False)
     actuators = CC.actuators
     can_sends = []
 
+    steer_max = round(float(np.interp(CS.out.vEgoRaw, *self.erc.torque_limits.STEER_MAX_LOOKUP)))
+
+    # Rivian angle-steering hold-to-confirm toggle (angle hardware only). The state machine reads the
+    # capacitive-touch hands-on signal + current channel from the ExternalController (prior frame), sets
+    # force_torque for this frame, and publishes the effective state + UI message phase via params.
+    if self.angle_harness:
+      if self._params is not None:
+        if self.frame % 10 == 0:
+          req = self._params.get_bool("RivianForceTorqueSteerReq")
+          if req != self._angle_req_last:
+            self._angle_tap = True  # a tap flips the request bool; consumed as a one-frame edge below
+          self._angle_req_last = req
+        if self.frame % 50 == 0:
+          self._angle_master_on = self._params.get_bool("RivianEnableAngleSteering")
+          self._angle_min_speed_ms = int(self._params.get("RivianAngleSteerMinSpeed", return_default=True)) * CV.MPH_TO_MS
+      # below the configured speed, pin torque even in angle mode (0 = off). Latched with a small
+      # single-sided hysteresis band; pushed to the ExternalController before erc.update() so the channel sees it now.
+      if self._angle_min_speed_ms > 0.0:
+        # deliberately vEgo (filtered actual speed), unlike steer_max / the ext_controller firmware
+        # envelopes which stay on vEgoRaw (those model EPAS/panda behaviour keyed to raw wheel speed).
+        # vEgo matches the "true speed" display, is immune to cluster offset, and is correct on
+        # branches with no wheel-speed correction. Do not "harmonize" back to vEgoRaw.
+        if CS.out.vEgo < self._angle_min_speed_ms:
+          self._low_speed_torque = True
+        elif CS.out.vEgo > self._angle_min_speed_ms + LOW_SPEED_TORQUE_HYST_MS:
+          self._low_speed_torque = False
+      else:
+        self._low_speed_torque = False
+      self.erc.low_speed_force = self._low_speed_torque
+      # suppress wheel-tap toggling below the speed: steering is torque there regardless, and feeding a
+      # tap while torque_active is pinned would skip the hold-to-confirm (angle_toggle.py IDLE_ANGLE path).
+      tap = self._angle_tap and not self._low_speed_torque
+      self._angle_tap = False
+      self.erc.force_torque = self._angle_toggle.update(tap, self.erc.hands_on, self.erc.torque_active,
+                                                        self.mads.lat_active, self._angle_master_on)
+      if self._params is not None:
+        # effective torque state for the wheel tint: driver toggle OR the low-speed override
+        effective_force_torque = self.erc.force_torque or self._low_speed_torque
+        if effective_force_torque != self._angle_eff_last:
+          self._params.put_bool("RivianForceTorqueSteer", effective_force_torque)
+          self._angle_eff_last = effective_force_torque
+        phase = int(self._angle_toggle.phase)
+        if phase != self._angle_phase_last:
+          self._params.put("RivianAngleSteerPhase", phase)  # INT param: must be an int, not str
+          self._angle_phase_last = phase
+
     if getattr(CS, "torque_tx_refused", False):
-      # the panda refused a torque frame: it has zeroed its torque memory, so restart from zero
-      self.apply_torque_last = 0
-      self.rt_limiter.refused()
-      self.frames_since_refusal = 0
-    else:
-      self.frames_since_refusal = min(self.frames_since_refusal + 1, TOI_CLEAR_QUIET_FRAMES)
+      self.erc.notify_torque_refused()
+    self.erc.update(CS, self.mads.lat_active, actuators)
+    apply_torque = self.erc.torque_cmd
+    # the EPAS is ignoring our torque and releasing the request has not brought it back: carstate reports it next frame
+    CS.toi_dropout_warn = self.erc.toi_dropout_warn
 
-    apply_torque = 0
-    steer_max = round(float(np.interp(CS.out.vEgoRaw, CarControllerParams.STEER_MAX_LOOKUP[0],
-                                      CarControllerParams.STEER_MAX_LOOKUP[1])))
-    if self.mads.lat_active:
-      new_torque = int(round(CC.actuators.torque * steer_max))
-      apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last,
-                                                      CS.out.steeringTorque, CarControllerParams, steer_max)
-      if abs(CS.out.steeringAngleDeg) > HIGH_ANGLE_THRESHOLD_DEG:
-        cap = int(round(steer_max * HIGH_ANGLE_CAP_FRAC))
-        apply_torque = max(-cap, min(cap, apply_torque))
-      apply_torque = self.rt_limiter.limit(apply_torque)
-    else:
-      self.rt_limiter.reset()
+    # send steering command; torque is 0 and toi_act_cmd low during a ToiFlt-avoidance blip
+    # (erc freezes its rate-limiter memory through the blip so assist resumes instantly)
+    self.apply_torque_last = apply_torque
+    can_sends.append(create_lka_steering(self.packer, self.frame, CS.acm_lka_hba_cmd, apply_torque, CC.enabled, self.erc.toi_act_cmd, self.mads))
 
-    self.angle_limit_counter, lka_act_toi = common_fault_avoidance(
-      abs(CS.out.steeringAngleDeg) >= MAX_ANGLE_DEG,
-      self.mads.lat_active,
-      self.angle_limit_counter,
-      MAX_ANGLE_FRAMES,
-      BLIP_FRAMES,
-    )
-    if self._toi_clear_release(CS, lka_act_toi):
-      lka_act_toi = False
-
-    blip = self.mads.lat_active and not lka_act_toi
-    send_torque = 0 if blip else apply_torque
-    if not blip:
-      self.apply_torque_last = apply_torque
+    if self.angle_harness:
+      # 0x110 angle stream + 0x100 status: streamed continuously - the harness cuts the stock
+      # ACM's copies, so ours replace them; EacEnabled/Hwp only flip while actively steering,
+      # otherwise 0x100 mirrors the stock cruise state. Without angle hardware these MUST NOT
+      # be sent: the live stock ACM still broadcasts them (counter/checksum collision).
       if self.mads.lat_active:
-        self.rt_limiter.sent(apply_torque)
-    else:
-      self.rt_limiter.blip()
+        feature_status = 1 if self.erc.torque_active else 2  # 1=Acc, 2=Hwp unlocks external 0x110
+      else:
+        feature_status = 1 if CS.out.cruiseState.enabled else 0  # mirror stock cruise state
+      for bus in ANGLE_TX_BUSES:
+        can_sends.append(create_angle_steering(self.packer, self.frame, self.erc.apply_angle_last, self.erc.angle_active, bus))
+        can_sends.append(create_acm_status(self.packer, self.frame, feature_status, bus))
 
-    can_sends.append(create_lka_steering(self.packer, self.frame, CS.acm_lka_hba_cmd, send_torque, CC.enabled, CC.latActive, self.mads, lka_act_toi))
+      # angle channel can't reach the commanded angle -> steerSaturated (read in CarSpecificEventsSP).
+      # Edge-write like the phase param; the None sentinel forces a first-frame write (seed).
+      if self._params is not None and self.erc.angle_saturated != self._angle_sat_last:
+        self._params.put_bool("RivianAngleSaturated", self.erc.angle_saturated)
+        self._angle_sat_last = self.erc.angle_saturated
 
     if self.frame % 5 == 0 and not (self.CP.flags & RivianFlags.GEN2):
       can_sends.append(create_wheel_touch(self.packer, CS.sccm_wheel_touch, self.mads.lat_active))
@@ -147,11 +211,15 @@ class CarController(CarControllerBase, MadsCarController):
       # condition here, against this frame's CarState, gets the request to zero in time so the stream
       # never breaks. Nothing about the safety checks changes; openpilot just agrees with them sooner.
       long_allowed = CC.longActive and CS.out.cruiseState.enabled and not CS.out.gasPressed and not CS.out.brakePressed
+      # At a stop, hold the brake until openpilot clearly asks to move off, so a plan that hovers on the stop/go
+      # threshold does not nudge the truck forward. See standstill_hold.py.
+      long_accel = self.standstill_hold.update(actuators.accel, actuators.longControlState, CS.out.standstill,
+                                               CS.out.vEgo, long_allowed)
       if long_allowed:
         # Cancel the VDM's uncompensated regen/creep drag so the truck delivers the accel we ask for
         # (less over-braking, more willing accel). Speed-scheduled, ramps from 0 at standstill so we
         # still hold the brake at a stop. See CarControllerParams.ACCEL_FF_DRAG_*.
-        accel = actuators.accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
+        accel = long_accel + float(np.interp(CS.out.vEgo, CarControllerParams.ACCEL_FF_DRAG_BP, CarControllerParams.ACCEL_FF_DRAG_V))
         accel = float(np.clip(accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
       else:
         accel = 0.0
@@ -168,10 +236,33 @@ class CarController(CarControllerBase, MadsCarController):
       block_engage = not self.openpilot_engageable and not CS.out.cruiseState.enabled
       if CS.vdm_adas_status:
         engage_request = any(msg["VDM_UserAdasRequest"] in (3, 4) for msg in CS.vdm_adas_status)
+        # VDM_UserAdasRequest: 0=IDLE, 1=UP_1, 2=UP_2, 3=DOWN_1, 4=DOWN_2. The ACC stalk is also the gear selector, so
+        # only a stalk-down while already in Drive is an ACC press; a stalk-down out of R/N/P is a gear change.
+        in_drive = CS.out.gearShifter == GearShifter.drive
         # rising edge of a blocked request: card surfaces it so selfdrived shows the noEntry reason
-        if block_engage and engage_request and not self.engage_request_prev:
+        if block_engage and engage_request and in_drive and not self.engage_request_prev:
           self.engage_request_blocked = True
+
+        # an ACC-on press (stalk down in Drive) that openpilot passes to the ACM: watch whether the ACM takes it
+        if engage_request and in_drive and not self.engage_request_prev and not block_engage and not CS.out.cruiseState.enabled:
+          self.engage_press_frames = 1
+          self.engage_press_not_ready = False
+          self.engage_press_low_speed = CS.out.vEgo < ACM_MIN_ENGAGE_SPEED
         self.engage_request_prev = engage_request
+
+      # the ACM declined the press: tell the driver the likely reason, the truck only says ACC is not available
+      if self.engage_press_frames > 0:
+        if CS.out.cruiseState.enabled:
+          self.engage_press_frames = 0
+        else:
+          self.engage_press_not_ready |= CS.acm_fault_supervisor_state != 0
+          self.engage_press_frames += 1
+          if self.engage_press_frames > ACM_ENGAGE_TIMEOUT_FRAMES:
+            self.engage_press_frames = 0
+            if self.engage_press_not_ready:
+              self.engage_request_refused = 'notReady'
+            elif self.engage_press_low_speed:
+              self.engage_request_refused = 'lowSpeed'
       for msg in CS.vdm_adas_status:
         can_sends.append(create_adas_status(self.packer, msg, interface_status, block_engage, cancel_request=True))
     else:
@@ -179,8 +270,39 @@ class CarController(CarControllerBase, MadsCarController):
         can_sends.append(create_adas_status(self.packer, msg, interface_status))
 
     new_actuators = actuators.as_builder()
-    new_actuators.torque = apply_torque / steer_max
-    new_actuators.torqueOutputCan = apply_torque
+    # Report the ACTUAL applied torque, never the request. In angle mode the torque channel is idle
+    # (apply_torque stays 0) while the angle channel steers, so this reports 0, which keeps
+    # steer_limited_by_safety true and therefore freezes the lateral PID integrator. Echoing the
+    # request instead (to restore the angle-mode saturation warning) makes that flag false and lets
+    # the integrator wind up against an output that is being discarded; it then dumps near full
+    # scale torque on the first handoff to torque mode and fights the driver.
+    #
+    # THIS LINE IS LOAD-BEARING. It is the whole of our integrator freeze in angle mode, and it is
+    # deliberately the only one: xnor solves the same problem with a brand-gated `angle_steering`
+    # flag in controlsd.py plus an extra freeze_integrator term in latcontrol_torque.py, which we do
+    # not take, because it puts Rivian behaviour in shared brand-agnostic control code and because
+    # layering a second freeze on this one invites the same accident that caused the original bug
+    # (1b0e402f6 broke the freeze as a side effect of changing the saturation warning, since one flag
+    # fed both). The cost is that steer_limited_by_safety reads as "torque channel idle" throughout
+    # angle mode rather than "safety limited us"; the angle-mode saturation warning is therefore
+    # raised Rivian-side instead, from ext_controller.angle_saturated. Do not change this line to the
+    # requested torque without moving the integrator freeze somewhere else first.
+    #
+    # What carOutput reports. Base trucks match dev exactly: the limited torque, kept through a
+    # TOI-blip frame (dev's CAN carries send_torque=0 there while carOutput holds apply_torque, and
+    # steer_limited_by_safety reads carOutput). Angle trucks report the wire value: in angle mode
+    # the torque channel is idle while the angle channel steers, and reporting the applied 0 is the
+    # whole of the integrator freeze (see the comment above).
+    reported_torque = self.erc.torque_cmd if self.angle_harness else self.erc.torque_limited
+    new_actuators.torque = reported_torque / steer_max
+    new_actuators.torqueOutputCan = reported_torque
+    if self.angle_harness:
+      # the angle channel's applied angle, for the angle-mode log. Angle hardware only: on a base
+      # harness erc.apply_angle_last tracks the MEASURED angle (the limiter returns steering_angle
+      # while the angle channel is inactive) and dev leaves this field at 0.0 - nothing reads it on
+      # a torque-type car (controlsd only reads it for SteerControlType.angle), so reporting it
+      # would be an ungated deviation from dev with no consumer.
+      new_actuators.steeringAngleDeg = self.erc.apply_angle_last
 
     self.frame += 1
     return new_actuators, can_sends

@@ -1,10 +1,11 @@
 from dataclasses import dataclass, field
-from enum import StrEnum, IntFlag
+from enum import StrEnum, IntFlag, IntEnum
 
-from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, structs, uds
+from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms, structs, uds, ACCELERATION_DUE_TO_GRAVITY
 from opendbc.car.docs_definitions import CarHarness, CarDocs, CarParts
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries, p16
 from opendbc.car.vin import Vin
+from opendbc.car.lateral import AngleSteeringLimitsVM, ISO_LATERAL_ACCEL
 
 
 class WMI(StrEnum):
@@ -41,13 +42,34 @@ class RivianPlatformConfig(PlatformConfig):
 
 class RivianFlags(IntFlag):
   GEN2 = 1
+  # angle-capable lateral hardware present (xnor extreme box, announced as 0x1310 on bus 1)
+  ANGLE_HARNESS = 2
+
+
+class RivianAngleSteerPhase(IntEnum):
+  # UI phase for the angle-steering hold-to-confirm toggle. Written by CarController (card),
+  # read by CarSpecificEventsSP (selfdrived) to emit the matching on-screen message.
+  QUIET = 0                 # steady state (angle or forced-torque), no message
+  HOLD_TO_DEACTIVATE = 1    # waiting for the driver to hold the wheel to switch to torque
+  HOLD_TO_REACTIVATE = 2    # waiting for the driver to hold the wheel to re-enable angle
+  DEACTIVATED = 3           # torque locked in ("using only torque steering")
+  REACTIVATED = 4           # angle re-armed
+  DEACTIVATE_TIMEOUT = 5    # no hold within 5s (chime)
+  ACTIVATE_TIMEOUT = 6      # no hold within 5s (chime)
+  DEACTIVATE_CANCELED = 7   # second tap aborted the pending deactivate
+  ACTIVATE_CANCELED = 8     # second tap aborted the pending reactivate
 
 
 class RivianSafetyFlags(IntFlag):
   LONG_CONTROL = 1
+  # 2 is unused (was the dual-intercept ext panda's SECONDARY_TX)
+  # unlock the angle channel on the primary panda (0x110/0x100 TX + VM angle checks)
+  ANGLE_CONTROL = 4
 
 
 class CAR(Platforms):
+  config: RivianPlatformConfig
+
   RIVIAN_R1 = RivianPlatformConfig(
     [
       RivianCarDocs("Rivian R1S 2022-24", video="https://youtu.be/dflSSGQwYNc", setup_video="https://youtu.be/uaISd1j7Z4U",
@@ -57,11 +79,24 @@ class CAR(Platforms):
                     car_parts=CarParts.common([CarHarness.rivian_a])),
       RivianCarDocs("Rivian R1T 2025", car_parts=CarParts.common([CarHarness.rivian_b])),
     ],
-    CarSpecs(mass=3206., wheelbase=3.08, steerRatio=15.2),
+    CarSpecs(wheelbase=3.08, steerRatio=15.2),  # the R1S; an R1T gets R1T_WHEELBASE from its VIN
     wmis={WMI.RIVIAN_TRUCK, WMI.RIVIAN_MPV},
     lines={ModelLine.R1T, ModelLine.R1S},
     years={ModelYear.N_2022, ModelYear.P_2023, ModelYear.R_2024, ModelYear.S_2025},
   )
+
+
+# The R1T and R1S share one platform. The R1T is the longer of the two: 3.45 m against the R1S's 3.08 m, and its
+# learned steer ratio at 3.45 m (15.74, Gerrylum's R1T) matches the R1S's at 3.08 m (15.82), which confirms it.
+# Only the vehicle model controlsd uses changes. The panda and the angle limits stay on the platform's 3.08 m.
+R1T_WHEELBASE = 3.45
+
+
+def is_r1t(vin: str) -> bool:
+  """Only a VIN that plainly reads as an R1T (truck WMI and line T) counts. Anything else, including an unread
+  VIN, keeps the platform's 3.08 m."""
+  vin_obj = Vin(vin)
+  return vin_obj.wmi == WMI.RIVIAN_TRUCK and vin_obj.vds[:1] == ModelLine.R1T
 
 
 def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str]:
@@ -117,6 +152,14 @@ GEAR_MAP = {
   4: structs.CarState.GearShifter.drive,
 }
 
+# Low-speed smoothing of the model's curvature request (drive_helpers): always on with the angle harness, and on
+# torque control when the steering tune turns it on (steer_tune.py). Speed-scheduled low-pass, delay-compensated in
+# modeld, off by 8 m/s; crawl hold below ~7 mph, where the model's crawl curvature turned the wheel 30-35 deg at stops.
+LAT_SMOOTH_SECONDS = 0.4
+CRAWL_HOLD_SPEED = 3.0  # m/s
+
+AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll lowers lateral acceleration
+
 
 class CarControllerParams:
   # The R1T 2023 and R1S 2023 we tested on achieves slightly more lateral acceleration going left vs. right
@@ -140,6 +183,15 @@ class CarControllerParams:
   STEER_DRIVER_ALLOWANCE = 100  # allowed driver torque before start limiting
   STEER_DRIVER_MULTIPLIER = 2  # weight driver torque
   STEER_DRIVER_FACTOR = 100
+
+  # master split AngleSteeringLimits into v1 (rate) + VM (lateral-accel); Rivian
+  # angle control uses the VM limiter (ext_controller.apply_steer_angle_limits_vm).
+  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
+    500,  # deg, STEER_ANGLE_MAX
+    MAX_LATERAL_ACCEL=ISO_LATERAL_ACCEL + (ACCELERATION_DUE_TO_GRAVITY * AVERAGE_ROAD_ROLL),  # ~3.6 m/s^2
+    MAX_LATERAL_JERK=3.0 + (ACCELERATION_DUE_TO_GRAVITY * AVERAGE_ROAD_ROLL),  # ~3.6 m/s^3
+    MAX_ANGLE_RATE=2.5,  # deg/10ms frame
+  )
 
   ACCEL_MIN = -3.5  # m/s^2
   ACCEL_MAX = 2.0  # m/s^2

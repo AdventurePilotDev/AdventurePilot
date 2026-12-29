@@ -8,42 +8,82 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
-from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
-from openpilot.sunnypilot.selfdrive.controls.lib.dec.dec import DynamicExperimentalController
+from openpilot.common.gps import get_gps_location_service
+from openpilot.common.params import Params
+from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
+from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP, max_cruise_speed
 
-DecState = custom.LongitudinalPlanSP.DynamicExperimentalControl.DynamicExperimentalControlState
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
 
+class NoCurveSpeed:
+  def reset(self):
+    pass
+
+  def update(self, model, roll) -> float:
+    return 0.0
+
+
 class LongitudinalPlannerSP:
+  dt: float
+
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mpc):
     self.events_sp = EventsSP()
     self.resolver = SpeedLimitResolver()
-    self.dec = DynamicExperimentalController(CP, mpc)
     self.scc = SmartCruiseControl()
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP, CP_SP)
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
+    self.openpilot_longitudinal = CP.openpilotLongitudinalControl
+    # Rivian without the longitudinal kit (comma harness): there are no wheel buttons, so the stalk can only set the
+    # speed you are already doing. There the speed limit + offset is the cruising speed whenever Speed Limit Assist
+    # has one, and the stalk speed is the fallback when it has none (issue #23).
+    self.limit_sets_speed = (CP.brand == "rivian" and CP.openpilotLongitudinalControl and
+                             not (CP_SP.flags & RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE))
+
+    # The driver's Maximum Cruise Speed: neither the limit nor the stalk takes the truck above it.
+    self.max_cruise_speed = V_CRUISE_MAX * CV.KPH_TO_MS
 
     self.output_v_target = 0.
     self.output_a_target = 0.
 
-  def is_e2e(self, sm: messaging.SubMaster) -> bool:
-    experimental_mode = sm['selfdriveState'].experimentalMode
-    if not self.dec.active():
-      return experimental_mode
+    self.live_speed_correction = False
+    self.cruise_speed_offset_ms = 0.0
+    self._spd_ewa = 0.0
+    self._spd_samples = 0
+    self._gps_service = 'gpsLocation'
 
-    return experimental_mode and self.dec.mode() == "blended"
+    if CP.openpilotLongitudinalControl:
+      _params = Params()
+      raw_stop = _params.get("SPStopDistance", return_default=True)
+      mpc.stop_distance = max(30, min(60, raw_stop)) / 10.0
+      mpc.personality_linked = _params.get_bool("SPStopDistancePersonality")
+      raw_offset = _params.get("SPFollowingTimeOffset", return_default=True)
+      mpc.t_follow_offset_pct = max(-20, min(20, raw_offset))
+      self.live_speed_correction = _params.get_bool("SPLiveSpeedCorrectionEnabled")
+      raw_spd = _params.get("SPCruiseSpeedOffset", return_default=True)
+      # the stored offset only applies with the setting on, as on the speedometer: switched off, cruise aims at the wheel speed
+      self.cruise_speed_offset_ms = max(-5, min(5, raw_spd)) * CV.KPH_TO_MS if self.live_speed_correction else 0.0
+      self._spd_ewa = float(raw_spd)
+      self._gps_service = get_gps_location_service(_params)
+      self._params = _params
+      max_setting = _params.get("RivianMaxCruiseSpeed", return_default=True)
+      if self.limit_sets_speed and max_setting and max_setting > 0:  # off leaves the usual ceiling
+        self.max_cruise_speed = max_cruise_speed(max_setting, _params.get_bool("IsMetric"))
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
+    # Aim at the set speed as GPS measures it, not as the wheels report it.
+    v_cruise = max(0.0, v_cruise + self.cruise_speed_offset_ms)
+
     CS = sm['carState']
     v_cruise_cluster_kph = min(CS.vCruiseCluster, V_CRUISE_MAX)
     v_cruise_cluster = v_cruise_cluster_kph * CV.KPH_TO_MS
@@ -60,7 +100,11 @@ class LongitudinalPlannerSP:
     # Speed Limit Assist
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
-                    self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp)
+                    self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
+                    self.resolver.approach_v_target, self.resolver.next_speed_limit_final, self.resolver.limit_event)
+    if self._limit_replaces_set_speed():
+      # Capped here rather than inside Assist, so the speed it reports (and the ADJUSTED box shows) is the one held.
+      self.sla.output_v_target = min(self.sla.output_v_target, self.max_cruise_speed)
 
     # Curve-aware longitudinal: feedforward profile, with the reactive lateral-load governor folded in as a
     # tighter speed cap (whichever wants the lower speed). Both return UNSET when not constraining.
@@ -75,6 +119,11 @@ class LongitudinalPlannerSP:
       LongitudinalPlanSource.speedLimitAssist: (self.sla.output_v_target, self.sla.output_a_target),
       LongitudinalPlanSource.curveSpeed: (curve_v, curve_a),
     }
+
+    if self._limit_replaces_set_speed():
+      # Lift the set speed to the 90 mph ceiling it had before the stalk could set it, so the limit + offset decides,
+      # above or below the stalk speed. Leads, curves and Smart Cruise Control still cap as usual.
+      targets[LongitudinalPlanSource.cruise] = (V_CRUISE_MAX * CV.KPH_TO_MS, a_ego)
 
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
@@ -95,29 +144,83 @@ class LongitudinalPlannerSP:
     # Throttle-fade interlock: don't add throttle while the steering is near/at its lateral limit.
     if self.output_a_target > 0.0:
       self.output_a_target *= self.scc.governor.throttle_scale()
+
+    # Hand the winning cruise target to the MPC, which gates the reduced stop distance on it. The MPC
+    # used to read this straight off its own v_cruise argument; upstream removed that argument along
+    # with the cruise obstacle, so it is forwarded from here instead. This is the same number that
+    # used to be passed down, so a speed-limit or curve cap still brings the shorter gap in as before.
+    # The threshold itself stays in the MPC, beside the stop distance constants it belongs with.
+    self.mpc.v_cruise_for_stop_gate = self.output_v_target
+
     return self.output_v_target, self.output_a_target
 
-  def update(self, sm: messaging.SubMaster) -> None:
-    self.events_sp.clear()
-    self.dec.update(sm)
-    self.e2e_alerts_helper.update(sm, self.events_sp)
+  def _limit_replaces_set_speed(self) -> bool:
+    # Assist's target is unset with no limit (after its 5 km hold) and while the driver has stepped it aside by
+    # changing the set speed; the stalk speed applies then.
+    return self.limit_sets_speed and self.sla.output_v_target < V_CRUISE_UNSET
 
-  def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster) -> None:
+  def _update_curve_speed(self) -> None:
+    # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
+    scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
+    if scc_curves != isinstance(self.curve_speed, NoCurveSpeed):
+      self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
+
+  def update(self, sm: messaging.SubMaster) -> None:
+    self._update_curve_speed()
+
+    self.events_sp.clear()
+    self.e2e_alerts_helper.update(sm, self.events_sp)
+    if self.live_speed_correction:
+      self._update_speed_learner(sm)
+
+  def _update_speed_learner(self, sm: messaging.SubMaster) -> None:
+    """Learn any steady bias between wheel speed and GPS speed.
+
+    Only samples during unremarkable cruising: healthy GPS fix, well above the speed where GPS
+    gets noisy, no meaningful acceleration, near enough straight, and openpilot doing the driving.
+    The average is deliberately slow (alpha 0.005, so roughly 200 qualifying samples to converge)
+    because this is a property of the tires, not of the drive.
+    """
+    CS = sm['carState']
+    if not sm.valid[self._gps_service]:
+      return
+    gps = sm[self._gps_service]
+    if gps.speed <= 0:
+      return
+
+    gps_speed_ms = gps.speed
+    gps_accuracy_ms = gps.speedAccuracy
+
+    if (gps_accuracy_ms > 0.5 or
+        gps_speed_ms < 8.0 or
+        abs(CS.aEgo) > 0.3 or
+        abs(CS.steeringAngleDeg) > 5.0 or
+        not sm['carControl'].enabled):
+      return
+
+    wheel_offset_kph = (CS.vEgo - gps_speed_ms) * CV.MS_TO_KPH
+
+    alpha = 0.005
+    self._spd_ewa = (1 - alpha) * self._spd_ewa + alpha * wheel_offset_kph
+    self._spd_samples += 1
+
+    if self._spd_samples % 50 == 0:
+      learned_offset = int(round(self._spd_ewa))
+      learned_offset = max(-5, min(5, learned_offset))
+      self._params.put("SPCruiseSpeedOffset", learned_offset)
+      self.cruise_speed_offset_ms = learned_offset * CV.KPH_TO_MS
+
+  def publish_longitudinal_plan_sp(self, sm: messaging.SubMaster, pm: messaging.PubMaster, model_speed_off: bool = False) -> None:
     plan_sp_send = messaging.new_message('longitudinalPlanSP')
 
     plan_sp_send.valid = sm.all_checks(service_list=['carState', 'controlsState'])
 
     longitudinalPlanSP = plan_sp_send.longitudinalPlanSP
+    longitudinalPlanSP.modelSpeedOff = bool(model_speed_off)
     longitudinalPlanSP.longitudinalPlanSource = self.source
     longitudinalPlanSP.vTarget = float(self.output_v_target)
     longitudinalPlanSP.aTarget = float(self.output_a_target)
     longitudinalPlanSP.events = self.events_sp.to_msg()
-
-    # Dynamic Experimental Control
-    dec = longitudinalPlanSP.dec
-    dec.state = DecState.blended if self.dec.mode() == 'blended' else DecState.acc
-    dec.enabled = self.dec.enabled()
-    dec.active = self.dec.active()
 
     # Smart Cruise Control
     smartCruiseControl = longitudinalPlanSP.smartCruiseControl
