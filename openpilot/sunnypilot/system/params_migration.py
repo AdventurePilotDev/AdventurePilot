@@ -11,6 +11,7 @@ from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import CAR_LIST_JS
 
 ONROAD_BRIGHTNESS_MIGRATION_VERSION: str = "1.0"
 ONROAD_BRIGHTNESS_TIMER_MIGRATION_VERSION: str = "1.0"
+TORQUE_CONTROL_TUNE_MIGRATION_VERSION: str = "1.0"
 
 # index → seconds mapping for OnroadScreenOffTimer (SSoT)
 ONROAD_BRIGHTNESS_TIMER_VALUES = {0: 3, 1: 5, 2: 7, 3: 10, 4: 15, 5: 30, **{i: (i - 5) * 60 for i in range(6, 16)}}
@@ -84,6 +85,24 @@ def _migrate_tesla_mads_screen_button(_params):
     cloudlog.exception(f"Error migrating TeslaMadsScreenButton: {e}")
 
 
+def _migrate_rivian_enhanced_mads(_params):
+  # RivianEnhancedMads defaults to Off for fresh installs, but AdventurePilot always ran the enhanced
+  # Rivian MADS before the setting existed. Seed existing Rivian installs with On to keep that.
+  # A fresh install has no known brand yet, so it is skipped and keeps the default; manager_init then
+  # writes that default, so this never seeds after the first boot.
+  try:
+    if _params.get("RivianEnhancedMads") is not None:
+      return
+
+    if _resolve_brand(_params) != "rivian":
+      return
+
+    _params.put_bool("RivianEnhancedMads", True, block=True)
+    cloudlog.info("params_migration: seeded RivianEnhancedMads with On to preserve existing behavior")
+  except Exception as e:
+    cloudlog.exception(f"Error migrating RivianEnhancedMads: {e}")
+
+
 def _migrate_model_bundle_slots(_params):
   # Pre-split, a chestnut user's big-model selection lived in the single
   # ActiveBundle. Seed both slots; validation drops whichever does not match
@@ -101,6 +120,19 @@ def _migrate_model_bundle_slots(_params):
     cloudlog.info("params_migration: seeded ModelManager_ActiveBundleChestnut from ModelManager_ActiveBundle")
   except Exception as e:
     cloudlog.exception(f"Error migrating model bundle slots: {e}")
+
+
+def _migrate_torque_control_tune(_params):
+  # 0.0 was seeded as the default on every device. Only EnforceTorqueControl users could pick a version, so their 0.0 may be a choice
+  if _params.get("TorqueControlTuneMigrated") == TORQUE_CONTROL_TUNE_MIGRATION_VERSION:
+    return
+  try:
+    if _params.get("TorqueControlTune") == 0.0 and not _params.get_bool("EnforceTorqueControl"):
+      _params.remove("TorqueControlTune")
+      cloudlog.info("params_migration: TorqueControlTune 0.0 cleared, default is now v1")
+    _params.put("TorqueControlTuneMigrated", TORQUE_CONTROL_TUNE_MIGRATION_VERSION, block=True)
+  except Exception as e:
+    cloudlog.exception(f"Error migrating TorqueControlTune: {e}")
 
 
 def run_migration(_params):
@@ -140,5 +172,10 @@ def run_migration(_params):
   # seed TeslaMadsScreenButton for existing Tesla installs
   _migrate_tesla_mads_screen_button(_params)
 
+  # seed RivianEnhancedMads for existing Rivian installs
+  _migrate_rivian_enhanced_mads(_params)
+
   # seed the chestnut model slot from the pre-split single slot
   _migrate_model_bundle_slots(_params)
+
+  _migrate_torque_control_tune(_params)

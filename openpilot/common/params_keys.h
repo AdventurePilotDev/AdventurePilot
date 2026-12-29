@@ -9,7 +9,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AccessToken", {CLEAR_ON_MANAGER_START | DONT_LOG, STRING}},
     {"AdbEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"AlwaysOnDM", {PERSISTENT | BACKUP, BOOL}},
-    {"ApiCache_Device", {PERSISTENT, STRING}},
+    {"AlwaysOnDMLock", {PERSISTENT, BOOL}},
     {"ApiCache_FirehoseStats", {PERSISTENT, JSON}},
     {"AssistNowToken", {PERSISTENT, STRING}},
     {"AthenadPid", {PERSISTENT, INT}},
@@ -25,9 +25,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CarParamsPersistent", {PERSISTENT, BYTES}},
     {"CarParamsPrevRoute", {PERSISTENT, BYTES}},
     {"CompletedTrainingVersion", {PERSISTENT, STRING, "0"}},
-    {"ControlsReady", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
+    {"ControlsReady", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"CurrentBootlog", {PERSISTENT, STRING}},
     {"CurrentRoute", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
+    {"DisableDriverCameraIR", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
     {"DisableLogging", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
     {"DisablePowerDown", {PERSISTENT | BACKUP, BOOL}},
     {"DisableUpdates", {PERSISTENT | BACKUP, BOOL, "0"}},
@@ -39,9 +40,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DriverTooDistracted", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},
     {"DriverLockoutCount", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, INT, "0"}},
     {"AlphaLongitudinalEnabled", {PERSISTENT | DEVELOPMENT_ONLY | BACKUP, BOOL}},
-    {"ExperimentalMode", {PERSISTENT | BACKUP, BOOL}},
-    {"ExperimentalModeConfirmed", {PERSISTENT | BACKUP, BOOL}},
-    {"FirmwareQueryDone", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
+    {"FirmwareQueryDone", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"ForcePowerDown", {PERSISTENT, BOOL}},
     {"GitBranch", {PERSISTENT, STRING}},
     {"GitCommit", {PERSISTENT, STRING}},
@@ -68,7 +67,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"JoystickDebugMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"LanguageSetting", {PERSISTENT | BACKUP, STRING, "en"}},
     {"LastAthenaPingTime", {CLEAR_ON_MANAGER_START, INT}},
-    {"LastGPSPosition", {PERSISTENT, STRING}},
+    {"LastGPSPosition", {PERSISTENT, BYTES}},
     {"LastManagerExitReason", {CLEAR_ON_MANAGER_START, STRING}},
     {"LastOffroadStatusPacket", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
     {"LastAgnosPowerMonitorShutdown", {CLEAR_ON_MANAGER_START, STRING}},
@@ -88,8 +87,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LongitudinalManeuverMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"LongitudinalPersonality", {PERSISTENT | BACKUP, INT, std::to_string(static_cast<int>(cereal::LongitudinalPersonality::STANDARD))}},
     {"NetworkMetered", {PERSISTENT | BACKUP, BOOL}},
-    {"ObdMultiplexingChanged", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
-    {"ObdMultiplexingEnabled", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
+    {"ObdMultiplexingChanged", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
+    {"ObdMultiplexingEnabled", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
     {"Offroad_CarUnrecognized", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_ChestnutBranch", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_ChestnutNotDetected", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
@@ -101,7 +100,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_ConnectivityNeeded", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_ConnectivityNeededPrompt", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_ExcessiveActuation", {PERSISTENT, JSON}},
-    {"Offroad_NoFirmware", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_Recalibration", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_TemperatureTooHigh", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UnregisteredHardware", {CLEAR_ON_MANAGER_START, JSON}},
@@ -115,6 +113,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"RecordFront", {PERSISTENT | BACKUP, BOOL}},
     {"RecordFrontLock", {PERSISTENT, BOOL}},  // for the internal fleet
     {"SecOCKey", {PERSISTENT | DONT_LOG | BACKUP, STRING}},
+    {"Notifications", {PERSISTENT, JSON}},
     {"ShowDebugInfo", {PERSISTENT, BOOL}},
     {"RouteCount", {PERSISTENT, INT, "0"}},
     {"SnoozeUpdate", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
@@ -138,7 +137,23 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"UptimeOnroad", {PERSISTENT, FLOAT, "0.0"}},
     {"ChestnutActive", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},
     {"ChestnutLoading", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},
-    {"ChestnutModelError", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION | CLEAR_ON_IGNITION_ON, BOOL}},
+    {"ChestnutRetry", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},
+    {"InitialCruiseSpeedKph", {PERSISTENT, INT, "40"}},
+    {"NavDestination", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
+    {"NavigationEnabled", {PERSISTENT, BOOL, "0"}},
+    {"Offroad_ChestnutModelError", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_Pairing", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_UploadsIgnored", {CLEAR_ON_MANAGER_START, JSON}},
+    {"PairingEmail", {PERSISTENT, STRING}},
+    {"PairingProvider", {PERSISTENT, STRING}},
+
+    // Jetlink: run the large driving model on a computer connected over USB
+    {"JetlinkLink", {PERSISTENT | BACKUP, INT, "0"}},
+    {"JetlinkProgress", {CLEAR_ON_MANAGER_START, JSON}},
+    {"JetlinkSpec", {PERSISTENT, JSON}},
+    {"JetlinkChargePhone", {PERSISTENT, BOOL, "0"}},
+    {"Offroad_JetlinkUnavailable", {CLEAR_ON_MANAGER_START, JSON}},
+
     {"Version", {PERSISTENT, STRING}},
 
     // --- sunnypilot params --- //
@@ -162,9 +177,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DeviceBootMode", {PERSISTENT | BACKUP, INT, "0"}},
     {"DevUIInfo", {PERSISTENT | BACKUP, INT, "0"}},
     {"EnableCopyparty", {PERSISTENT | BACKUP, BOOL}},
+    {"OpviewEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"EnableGithubRunner", {PERSISTENT | BACKUP, BOOL}},
     {"GreenLightAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"GithubRunnerSufficientVoltage", {CLEAR_ON_MANAGER_START , BOOL}},
     {"HasAcceptedTermsSP", {PERSISTENT, STRING, "0"}},
     {"HideVEgoUI", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"IntelligentCruiseButtonManagement", {PERSISTENT | BACKUP , BOOL}},
@@ -177,7 +192,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LaneCenteringEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneCenteringGain", {PERSISTENT | BACKUP, FLOAT, "0.60"}},  // fraction of the geometric demand applied, 0.60 settled by road testing
     {"LaneCenteringOffset", {PERSISTENT | BACKUP, FLOAT, "0.0"}},  // meters, positive is to the right
-    {"LastGPSPositionLLK", {PERSISTENT, STRING}},
+    {"LaneCenteringSingleLine", {PERSISTENT | BACKUP, BOOL, "0"}},  // keep clear of the one trusted line when the other is not trusted
+    {"LaneCenteringSingleLineEdgeDist", {PERSISTENT | BACKUP, FLOAT, "1.5"}},  // m in model units, from a line at the road edge, 1.5 = normal position
+    {"LaneCenteringSingleLineLaneDist", {PERSISTENT | BACKUP, FLOAT, "1.5"}},  // m in model units, from a center or lane line, 1.5 = normal position
+    {"LastGPSPositionFused", {PERSISTENT, STRING}},
     {"LeadDepartAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MaxTimeOffroad", {PERSISTENT | BACKUP, INT, "1800"}},
     {"ModelRunnerTypeCache", {CLEAR_ON_ONROAD_TRANSITION, INT}},
@@ -202,6 +220,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"ShowTurnSignals", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"StandstillTimer", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TrueVEgoUI", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // GPS/WHEEL speed-source badge. The four tuning values are stored in tenths so they can live in
+    // INT params: 15 = 1.5 m/s, 10 = 1.0 kph, 15 = 1.5 s, 50 = 5.0 s.
+    {"GpsBadgeEnabled", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"GpsBadgeSpeedAccMax", {PERSISTENT | BACKUP, INT, "15"}},
+    {"GpsBadgeMatchTol", {PERSISTENT | BACKUP, INT, "10"}},
+    {"GpsBadgeDebounce", {PERSISTENT | BACKUP, INT, "15"}},
+    {"GpsBadgeGpsHold", {PERSISTENT | BACKUP, INT, "50"}},
 
     // MADS params
     {"Mads", {PERSISTENT | BACKUP, BOOL, "1"}},
@@ -243,14 +268,15 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // sunnypilot car specific params
     {"HyundaiLongitudinalTuning", {PERSISTENT | BACKUP, INT, "0"}},
+    {"RivianAggressiveTune", {PERSISTENT | BACKUP, INT, "0"}},  // 0=auto (Gen1 R1T->aggressive, else tame), 1=force tame
     {"SubaruStopAndGo", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SubaruStopAndGoManualParkingBrake", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TeslaCoopSteering", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TeslaMadsScreenButton", {PERSISTENT | BACKUP, INT, "0"}},
     {"ToyotaEnforceStockLongitudinal", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ToyotaStopAndGoHack", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"ToyotaTSS2Smooth", {PERSISTENT | BACKUP, BOOL, "0"}},
 
-    {"DynamicExperimentalControl", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"BlindSpot", {PERSISTENT | BACKUP, BOOL, "0"}},
 
     // sunnypilot model params
@@ -260,15 +286,19 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LagdValueCache", {PERSISTENT, FLOAT, "0.2"}},
     {"LaneTurnDesire", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LaneTurnValue", {PERSISTENT | BACKUP, FLOAT, "19.0"}},
+    {"Blendful", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PlanplusControl", {PERSISTENT | BACKUP, FLOAT, "1.0"}},
 
     // mapd
     {"MapAdvisorySpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT}},
     {"Mapd_ClearCache", {CLEAR_ON_MANAGER_START, BOOL}},
+    {"MapdLastPosition", {PERSISTENT, STRING}},  // last position with any GPS fix (fused or plain), JSON lat/lon; centers "Around Me" downloads
     {"MapdVersion", {PERSISTENT, STRING}},
     {"MapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, FLOAT, "0.0"}},
     {"NextMapSpeedLimit", {CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_OSMUpdateRequired", {CLEAR_ON_MANAGER_START, JSON}},
+    {"OsmAreaDownloading", {CLEAR_ON_MANAGER_START, BOOL}},  // an "Around My Location" map download is running
+    {"OsmAreaMode", {PERSISTENT | BACKUP, INT, "0"}},  // 0 = download by country/state, 1 = around my location
     {"OsmDbUpdatesCheck", {CLEAR_ON_MANAGER_START, BOOL}},  // mapd database update happens with device ON, reset on boot
     {"OSMDownloadBounds", {PERSISTENT, STRING}},
     {"OsmDownloadedDate", {PERSISTENT, STRING, "0.0"}},
@@ -278,6 +308,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"OsmLocationName", {PERSISTENT, STRING}},
     {"OsmLocationTitle", {PERSISTENT, STRING}},
     {"OsmLocationUrl", {PERSISTENT, STRING}},
+    {"OsmRadiusKm", {PERSISTENT | BACKUP, INT, "250"}},  // radius for "Around My Location", always stored in km
     {"OsmStateName", {PERSISTENT, STRING, "All"}},
     {"OsmStateTitle", {PERSISTENT, STRING}},
     {"OsmWayTest", {PERSISTENT, STRING}},
@@ -289,9 +320,84 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SpeedLimitOffsetType", {PERSISTENT | BACKUP, INT, "0"}},
     {"SpeedLimitPolicy", {PERSISTENT | BACKUP, INT, "3"}},
     {"SpeedLimitValueOffset", {PERSISTENT | BACKUP, INT, "0"}},
+    {"SpeedLimitCustomKph20", {PERSISTENT | BACKUP, INT, "20"}},
+    {"SpeedLimitCustomKph30", {PERSISTENT | BACKUP, INT, "30"}},
+    {"SpeedLimitCustomKph40", {PERSISTENT | BACKUP, INT, "40"}},
+    {"SpeedLimitCustomKph50", {PERSISTENT | BACKUP, INT, "50"}},
+    {"SpeedLimitCustomKph60", {PERSISTENT | BACKUP, INT, "60"}},
+    {"SpeedLimitCustomKph70", {PERSISTENT | BACKUP, INT, "70"}},
+    {"SpeedLimitCustomKph80", {PERSISTENT | BACKUP, INT, "80"}},
+    {"SpeedLimitCustomKph90", {PERSISTENT | BACKUP, INT, "90"}},
+    {"SpeedLimitCustomKph100", {PERSISTENT | BACKUP, INT, "100"}},
+    {"SpeedLimitCustomKph110", {PERSISTENT | BACKUP, INT, "110"}},
+    {"SpeedLimitCustomKph120", {PERSISTENT | BACKUP, INT, "120"}},
+    {"SpeedLimitCustomKph130", {PERSISTENT | BACKUP, INT, "130"}},
+    {"SpeedLimitCustomKph140", {PERSISTENT | BACKUP, INT, "140"}},
+    {"SpeedLimitCustomKph150", {PERSISTENT | BACKUP, INT, "150"}},
+    {"SpeedLimitCustomMph10", {PERSISTENT | BACKUP, INT, "10"}},
+    {"SpeedLimitCustomMph15", {PERSISTENT | BACKUP, INT, "15"}},
+    {"SpeedLimitCustomMph20", {PERSISTENT | BACKUP, INT, "20"}},
+    {"SpeedLimitCustomMph25", {PERSISTENT | BACKUP, INT, "25"}},
+    {"SpeedLimitCustomMph30", {PERSISTENT | BACKUP, INT, "30"}},
+    {"SpeedLimitCustomMph35", {PERSISTENT | BACKUP, INT, "35"}},
+    {"SpeedLimitCustomMph40", {PERSISTENT | BACKUP, INT, "40"}},
+    {"SpeedLimitCustomMph45", {PERSISTENT | BACKUP, INT, "45"}},
+    {"SpeedLimitCustomMph50", {PERSISTENT | BACKUP, INT, "50"}},
+    {"SpeedLimitCustomMph55", {PERSISTENT | BACKUP, INT, "55"}},
+    {"SpeedLimitCustomMph60", {PERSISTENT | BACKUP, INT, "60"}},
+    {"SpeedLimitCustomMph65", {PERSISTENT | BACKUP, INT, "65"}},
+    {"SpeedLimitCustomMph70", {PERSISTENT | BACKUP, INT, "70"}},
+    {"SpeedLimitCustomMph75", {PERSISTENT | BACKUP, INT, "75"}},
+    {"SpeedLimitCustomMph80", {PERSISTENT | BACKUP, INT, "80"}},
+    {"SpeedLimitCustomMph85", {PERSISTENT | BACKUP, INT, "85"}},
+    {"SpeedLimitCustomMph90", {PERSISTENT | BACKUP, INT, "90"}},
+    {"SpeedLimitCustomMph95", {PERSISTENT | BACKUP, INT, "95"}},
 
     // Rivian
     {"RivianResumeEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RivianCruiseButtonOffset", {PERSISTENT | BACKUP, INT, "0"}},
+    {"RivianMaxCruiseSpeed", {PERSISTENT | BACKUP, INT, "0"}},  // mph, 0=off; Rivians without the longitudinal kit
+    {"RivianEnhancedMads", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RivianEnableAngleSteering",       {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"RivianAngleSteerMinSpeed",        {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianForceTorqueSteer",          {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
+    {"RivianForceTorqueSteerReq",       {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
+    {"RivianAngleSteerPhase",           {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, INT,  "0"}},
+    {"RivianAngleSaturated",            {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL, "0"}},
+    {"RivianOfftrackCompensationEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // steering tune, torque control only (opendbc car/rivian/steer_tune.py): 0 Stock, 1 Highway, 2 Aggressive, 3 Custom
+    {"RivianSteerTune",                 {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerLowBoost",             {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerHighBoost",            {PERSISTENT | BACKUP, INT,  "0"}},
+    {"RivianSteerDeltaUp",              {PERSISTENT | BACKUP, INT,  "3"}},
+    {"RivianSteerDeltaDown",            {PERSISTENT | BACKUP, INT,  "5"}},
+    {"RivianSteerSmoothing",            {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"RivianOfftrackCompensationGain", {PERSISTENT | BACKUP, FLOAT, "0.5"}},
+
+    // Stop Distance
+    {"SPStopDistance",            {PERSISTENT | BACKUP, INT, "60"}},
+    {"SPStopDistancePersonality", {PERSISTENT | BACKUP, BOOL, "0"}},
+
+    // Following Distance
+    {"SPFollowingTimeOffset", {PERSISTENT | BACKUP, INT, "0"}},
+
+    // Legacy (Chill) Speed Control
+    {"LegacySpeedControl", {PERSISTENT | BACKUP, BOOL, "0"}},
+    // Model Speed Boost: percent the model cruises above the speed it picks (0, 5, 10, 15, 20)
+    {"ModelSpeedBoost", {PERSISTENT | BACKUP, INT, "0"}},
+    {"ModelSpeedBoostMinSpeed", {PERSISTENT | BACKUP, INT, "20"}},  // mph; no boost below
+    {"ModelSpeedBoostMaxSpeed", {PERSISTENT | BACKUP, INT, "80"}},  // mph; no boost above
+
+    // Live-learning cruise speed correction
+    {"SPLiveSpeedCorrectionEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"SPCruiseSpeedOffset",          {PERSISTENT | BACKUP, INT,  "0"}},
+
+    // Custom Lead Sensitivity
+    {"CustomLeadSensitivity", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"CameraLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},
+    {"RadarLeadConfidence", {PERSISTENT | BACKUP, INT, "50"}},
+    {"SmoothLeadHandoffs", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"IgnoreStationaryRadarGhosts", {PERSISTENT | BACKUP, BOOL, "1"}},
 
     // Smart Cruise Control
     {"MapTargetVelocities", {CLEAR_ON_ONROAD_TRANSITION, STRING}},
@@ -305,7 +411,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LateralJerkTorqueController", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"LiveTorqueParamsToggle", {PERSISTENT | BACKUP , BOOL}},
     {"LiveTorqueParamsRelaxedToggle", {PERSISTENT | BACKUP , BOOL}},
-    {"TorqueControlTune", {PERSISTENT | BACKUP, FLOAT, "0.0"}},
+    {"TorqueControlTune", {PERSISTENT | BACKUP, FLOAT}},
+    {"TorqueControlTuneMigrated", {PERSISTENT | BACKUP, STRING, "0.0"}},
     {"TorqueParamsOverrideEnabled", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"TorqueParamsOverrideFriction", {PERSISTENT | BACKUP, FLOAT, "0.1"}},
     {"TorqueParamsOverrideLatAccelFactor", {PERSISTENT | BACKUP, FLOAT, "2.5"}},

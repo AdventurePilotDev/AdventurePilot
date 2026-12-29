@@ -17,7 +17,7 @@ import threading
 import time
 
 from functools import partial
-from openpilot.system.athena.rpc import dispatcher
+from openpilot.system.athena.rpc import boolean, dict_of, dispatcher, list_of, regex
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
@@ -32,10 +32,17 @@ from openpilot.sunnypilot.models.model_name import DEFAULT_MODEL, DEFAULT_BIG_MO
 from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import update_car_list_param
 from openpilot.sunnypilot.sunnylink.api import SunnylinkApi
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, get_param_as_byte, save_param_from_base64_encoded_string
-from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities, CAPABILITY_LABELS
+from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities, CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS
+from openpilot.sunnypilot.sunnylink.offroad_only import load_offroad_only_params
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 
 SUNNYLINK_ATHENA_HOST = os.getenv('SUNNYLINK_ATHENA_HOST', 'wss://athena.sunnylink.ai')
+
+# upstream's rpc dispatcher rejects any param without a validator (#39190)
+PARAM_KEY = regex(r'[A-Za-z0-9_]+')
+BASE64 = regex(r'[A-Za-z0-9+/]*={0,2}')
+# startLocalProxy sends the sunnylink token to this uri: only sunnypilot/sunnylink hosts (ssh.sunnypilot.ai)
+SUNNYLINK_PROXY_URI = regex(r'wss://([a-z0-9-]+\.)*(sunnypilot|sunnylink)\.ai(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?')
 HANDLER_THREADS = int(os.getenv('HANDLER_THREADS', "4"))
 LOCAL_PORT_WHITELIST = {8022}
 SUNNYLINK_LOG_ATTR_NAME = "user.sunny.upload"
@@ -57,6 +64,14 @@ BLOCKED_PARAMS = {
   "ParamsVersion",         # Device-managed version counter
 }
 
+# Settings the schema marks parked-only. The phone app greys them out while driving, but a stale page or a queued
+# write can still arrive, so the device refuses them itself while onroad.
+try:
+  OFFROAD_ONLY_PARAMS: frozenset[str] = load_offroad_only_params()
+except Exception:
+  cloudlog.exception("sunnylinkd: failed to load settings_ui.json for parked-only enforcement")
+  OFFROAD_ONLY_PARAMS = frozenset()
+
 
 def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
   cloudlog.info("sunnylinkd.handle_long_poll started")
@@ -73,7 +88,7 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
               threading.Thread(target=sunny_log_handler, args=(end_event, comma_prime_cellular_end_event), name='log_handler'),
               threading.Thread(target=stat_handler, args=(end_event, Paths.stats_sp_root(), True), name='stat_handler'),
             ] + [
-              threading.Thread(target=jsonrpc_handler, args=(end_event, partial(startLocalProxy, end_event),), name=f'worker_{x}')
+              threading.Thread(target=jsonrpc_handler, args=(end_event, partial(startLocalProxy, end_event), SUNNYLINK_PROXY_URI), name=f'worker_{x}')
               for x in range(HANDLER_THREADS)
             ]
 
@@ -158,7 +173,7 @@ def sunny_log_handler(end_event: threading.Event, comma_prime_cellular_end_event
   comma_prime_cellular_end_event.set()
 
 
-@dispatcher.add_method
+@dispatcher.add_method(enabled=boolean)
 def toggleLogUpload(enabled: bool):
   DISALLOW_LOG_UPLOAD.clear() if enabled and DISALLOW_LOG_UPLOAD.is_set() else DISALLOW_LOG_UPLOAD.set()
 
@@ -181,6 +196,7 @@ def getParamsMetadata() -> str:
     schema = generate_schema()
     schema["capabilities"] = generate_capabilities()
     schema["capability_labels"] = CAPABILITY_LABELS
+    schema["car_capability_fields"] = CAR_CAPABILITY_FIELDS
     schema["default_model"] = DEFAULT_MODEL
     schema["default_big_model"] = DEFAULT_BIG_MODEL
     schema["chestnut_active"] = params.get_bool("ChestnutActive")
@@ -191,7 +207,7 @@ def getParamsMetadata() -> str:
     raise
 
 
-@dispatcher.add_method
+@dispatcher.add_method(params_keys=list_of(PARAM_KEY), compression=boolean)
 def getParams(params_keys: list[str], compression: bool = False) -> str | dict[str, str]:
   params = Params()
   available_keys: list[str] = [k.decode('utf-8') for k in Params().all_keys()]
@@ -233,25 +249,35 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
     raise
 
 
-@dispatcher.add_method
+@dispatcher.add_method(params_to_update=dict_of(PARAM_KEY, BASE64), compression=boolean)
 def saveParams(params_to_update: dict[str, str], compression: bool = False) -> None:
+  # the device publishes IsOffroad; there is no IsOnroad key, and asking for one would raise for every write
+  is_onroad = not params.get_bool("IsOffroad")
+  wrote_any = False
+
   for key, value in params_to_update.items():
     # disallow modifications to blocked parameters
     if key in BLOCKED_PARAMS:
       cloudlog.warning(f"sunnylinkd.saveParams.blocked: Attempted to modify blocked parameter '{key}'")
       continue
 
+    # a setting the schema marks parked-only stays parked-only however the write arrives
+    if is_onroad and key in OFFROAD_ONLY_PARAMS:
+      cloudlog.warning(f"sunnylinkd.saveParams.offroad_only: '{key}' rejected (device is onroad)")
+      continue
+
     try:
       save_param_from_base64_encoded_string(key, value, compression)
+      wrote_any = True
     except Exception as e:
       cloudlog.error(f"sunnylinkd.saveParams.exception {e}")
 
-  # Increment version counter for frontend change detection
-  try:
-    current = int(params.get("ParamsVersion") or "0")
-    params.put("ParamsVersion", str(current + 1), block=True)
-  except Exception:
-    pass
+  # Increment version counter for frontend change detection, only when something actually changed
+  if wrote_any:
+    try:
+      params.put("ParamsVersion", (params.get("ParamsVersion") or 0) + 1, block=True)
+    except Exception as e:
+      cloudlog.error(f"sunnylinkd.saveParams.version_bump_failed {e}")
 
 
 def startLocalProxy(global_end_event: threading.Event, remote_ws_uri: str, local_port: int) -> dict[str, int]:

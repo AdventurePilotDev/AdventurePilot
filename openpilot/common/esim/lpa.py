@@ -137,6 +137,7 @@ class AtClient:
 
   def send_raw(self, data: bytes) -> None:
     self._ensure_serial()
+    assert self._serial is not None
     self._serial.reset_input_buffer()
     self._serial.write(data)
     self._serial.flush()
@@ -156,9 +157,11 @@ class AtClient:
   def _send(self, cmd: str) -> None:
     if DEBUG:
       print(f"SER >> {cmd}", file=sys.stderr)
+    assert self._serial is not None
     self._serial.write((cmd + "\r").encode("ascii"))
 
   def _expect(self) -> list[str]:
+    assert self._serial is not None
     lines: list[str] = []
     while True:
       raw = self._serial.readline()
@@ -613,7 +616,7 @@ def parse_lpa_activation_code(activation_code: str) -> tuple[str, str]:
   if not activation_code.startswith("LPA:"):
     raise ValueError("Invalid activation code format")
   parts = activation_code[4:].split("$")
-  if len(parts) != 3:
+  if len(parts) != 3 or not all(parts):
     raise ValueError("Invalid activation code format")
   return parts[1], parts[2]
 
