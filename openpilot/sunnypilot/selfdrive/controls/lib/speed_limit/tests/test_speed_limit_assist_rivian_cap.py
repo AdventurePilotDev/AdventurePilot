@@ -15,7 +15,7 @@ from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfac
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import set_speed_limit_assist_availability
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist, CAP_LIMIT_HOLD_DISTANCE, \
-  DISABLED_GUARD_PERIOD, V_CRUISE_UNSET
+  DISABLED_GUARD_PERIOD, PAUSE_PARAM, PAUSE_UPDATE_PERIOD, V_CRUISE_UNSET
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.common.test import OpenpilotTestCase
 
@@ -24,6 +24,7 @@ EventNameSP = custom.OnroadEventSP.EventName
 
 MPH = CV.MPH_TO_MS
 GUARD_FRAMES = int(DISABLED_GUARD_PERIOD / DT_MDL) + 2
+PAUSE_FRAMES = int(PAUSE_UPDATE_PERIOD / DT_MDL) + 1  # long enough for a tap on the sign to be read
 
 
 def _rivian_interface(params, op_long: bool):
@@ -211,3 +212,30 @@ class TestRivianCapWakeUps(TestRivianCapMode):
     self.step(5, v_ego=45 * MPH, cluster=60 * MPH, limit=40 * MPH, event=False)  # map flicker: no limit ahead
     self.step(v_ego=45 * MPH, cluster=60 * MPH, limit=40 * MPH, approach=36 * MPH, next_final=30 * MPH, event=False)
     assert self.sla.state == SpeedLimitAssistState.inactive
+
+  # A tap on the speed limit sign (big UI) pauses Assist for the rest of the drive, and another tap brings it back.
+  def test_tap_pause_lets_go_and_resume_caps_again(self):
+    self.engage(v_ego=50 * MPH, cluster=70 * MPH, limit=50 * MPH)
+    assert self.sla.output_v_target == 50 * MPH
+    self.params.put_bool(PAUSE_PARAM, True)
+    self.step(PAUSE_FRAMES, v_ego=50 * MPH, cluster=70 * MPH, limit=50 * MPH)
+    assert self.sla.state == SpeedLimitAssistState.disabled
+    assert self.sla.output_v_target == V_CRUISE_UNSET  # the driver's own set speed applies, as in Warning mode
+    self.step(200, v_ego=60 * MPH, cluster=70 * MPH, limit=45 * MPH)
+    assert self.sla.output_v_target == V_CRUISE_UNSET  # a new limit does not wake it, unlike a set speed change
+    self.params.put_bool(PAUSE_PARAM, False)
+    self.step(PAUSE_FRAMES, v_ego=60 * MPH, cluster=70 * MPH, limit=45 * MPH)
+    assert self.sla.state in (SpeedLimitAssistState.active, SpeedLimitAssistState.adapting)
+    assert self.sla.output_v_target == 45 * MPH
+
+  def test_pause_leaves_the_saved_mode_alone(self):
+    self.engage(v_ego=50 * MPH, cluster=70 * MPH, limit=50 * MPH)
+    self.params.put_bool(PAUSE_PARAM, True)
+    self.step(int(3 / DT_MDL) + 1, v_ego=50 * MPH, cluster=70 * MPH, limit=50 * MPH)
+    assert self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+
+  def test_pause_is_rivian_only(self):
+    self.sla.cap_mode = False  # any other car
+    self.params.put_bool(PAUSE_PARAM, True)
+    self.step(PAUSE_FRAMES, v_ego=50 * MPH, cluster=70 * MPH, limit=50 * MPH, long_enabled=False)
+    assert self.sla.enabled

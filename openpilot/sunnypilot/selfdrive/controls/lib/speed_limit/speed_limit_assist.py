@@ -53,6 +53,11 @@ CRUISE_BUTTON_CONFIRM_HOLD = 0.5  # secs.
 CAP_LIMIT_HOLD_DISTANCE = 5000.  # m
 
 
+# Set by the speed limit sign tap on the big UI (Rivian only), cleared at the start of every drive.
+PAUSE_PARAM = "SpeedLimitAssistPaused"
+PAUSE_UPDATE_PERIOD = 0.5  # seconds
+
+
 class SpeedLimitAssist:
   _speed_limit_final_last: float
   _distance: float
@@ -69,7 +74,9 @@ class SpeedLimitAssist:
     self.pre_active_timer = 0
     self.is_metric = self.params.get_bool("IsMetric")
     set_speed_limit_assist_availability(self.CP, self.CP_SP, self.params)
-    self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+    self._mode_assist = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+    self._paused = False
+    self.enabled = self._mode_assist
     self.long_enabled = False
     self.long_enabled_prev = False
     self.is_enabled = False
@@ -168,7 +175,12 @@ class SpeedLimitAssist:
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.is_metric = self.params.get_bool("IsMetric")
       set_speed_limit_assist_availability(self.CP, self.CP_SP, self.params)
-      self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+      self._mode_assist = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+    # Rivian: a tap on the speed limit sign pauses Assist for the rest of the drive (the setting is cleared at the
+    # start of every drive). Read more often than the other settings so a tap takes effect within half a second.
+    if self.cap_mode and self.frame % int(PAUSE_UPDATE_PERIOD / DT_MDL) == 0:
+      self._paused = self.params.get_bool(PAUSE_PARAM)
+    self.enabled = self._mode_assist and not self._paused
 
   def update_buttons(self, release_toggle: int) -> None:
     released = self._release_toggle_prev ^ release_toggle

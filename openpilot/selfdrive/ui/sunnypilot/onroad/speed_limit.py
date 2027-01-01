@@ -34,6 +34,11 @@ SLA_BADGE_FONT_SIZE = 36  # matches the SCC badges
 SLA_BADGE_PADDING_V = 5
 SLA_BADGE_WIDTH = 160
 SLA_BADGE_GAP = 16
+# Rivian: Assist paused for this drive by a tap on the sign (sla_pause_button.py)
+SLA_PAUSED_BADGE_TEXT = "SLA OFF"
+SLA_BADGE_COLOR = rl.Color(0, 255, 0, 255)
+SLA_PAUSED_BADGE_COLOR = rl.Color(255, 176, 0, 255)  # amber
+SLA_BADGE_TEXT_PADDING_H = 12
 
 AssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
@@ -124,6 +129,10 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
     self.speed: float = 0.0
     self.v_ego_cluster_seen: bool = False
 
+    # set by the HUD each frame: Assist paused by a tap on the sign (Rivian), and the area that tap lands on
+    self.sla_paused = False
+    self.tap_rect: rl.Rectangle | None = None
+
     self.font_bold = gui_app.font(FontWeight.BOLD)
     self.font_demi = gui_app.font(FontWeight.SEMI_BOLD)
     self.font_norm = gui_app.font(FontWeight.NORMAL)
@@ -198,6 +207,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
 
     alpha = self._pre_active_fade.alpha
 
+    self.tap_rect = None
     if ui_state.speed_limit_mode != SpeedLimitMode.off:
       self._draw_sign_main(sign_rect, alpha)
       badge_top = self._sign_bottom(sign_rect) + SLA_BADGE_GAP
@@ -205,7 +215,9 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
         self._draw_pre_active_arrow(sign_rect)
       elif self._draw_ahead_info(sign_rect):
         badge_top = sign_rect.y + sign_rect.height + 10 + AHEAD_BOX_HEIGHT + SLA_BADGE_GAP
-      self._draw_sla_badge(sign_rect.x + sign_rect.width / 2, badge_top)
+      badge_bottom = self._draw_sla_badge(sign_rect.x + sign_rect.width / 2, badge_top)
+      bottom = badge_bottom if badge_bottom is not None else self._sign_bottom(sign_rect)
+      self.tap_rect = rl.Rectangle(sign_rect.x, sign_rect.y, sign_rect.width, bottom - sign_rect.y)
 
   @staticmethod
   def _sign_bottom(sign_rect) -> float:
@@ -214,16 +226,21 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       return sign_rect.y + sign_rect.height / 2 + (sign_rect.width + 18) / 2
     return sign_rect.y + sign_rect.height
 
-  def _draw_sla_badge(self, center_x: float, top: float) -> None:
+  def _draw_sla_badge(self, center_x: float, top: float) -> float | None:
     """"SLA" under the sign when the speed limit mode is Assist (issue #23), in the green of the SCC badges. It shows the
-    mode only: whether Assist is lowering the speed right now is shown by the ADJUSTED box under MAX."""
+    mode only: whether Assist is lowering the speed right now is shown by the ADJUSTED box under MAX. Amber "SLA OFF"
+    while a tap on the sign has paused Assist for this drive (Rivian). Returns the badge's bottom edge, None if hidden."""
     if ui_state.speed_limit_mode != SpeedLimitMode.assist:
-      return
-    sz = measure_text_cached(self.font_bold, SLA_BADGE_TEXT, SLA_BADGE_FONT_SIZE)
-    box = rl.Rectangle(center_x - SLA_BADGE_WIDTH / 2, top, SLA_BADGE_WIDTH, sz.y + SLA_BADGE_PADDING_V * 2)
-    rl.draw_rectangle_rounded(box, 0.2, 10, rl.Color(0, 255, 0, 255))
-    rl.draw_text_ex(self.font_bold, SLA_BADGE_TEXT, rl.Vector2(box.x + (box.width - sz.x) / 2, box.y + SLA_BADGE_PADDING_V),
+      return None
+    text = SLA_PAUSED_BADGE_TEXT if self.sla_paused else SLA_BADGE_TEXT
+    color = SLA_PAUSED_BADGE_COLOR if self.sla_paused else SLA_BADGE_COLOR
+    sz = measure_text_cached(self.font_bold, text, SLA_BADGE_FONT_SIZE)
+    width = max(SLA_BADGE_WIDTH, sz.x + SLA_BADGE_TEXT_PADDING_H * 2)
+    box = rl.Rectangle(center_x - width / 2, top, width, sz.y + SLA_BADGE_PADDING_V * 2)
+    rl.draw_rectangle_rounded(box, 0.2, 10, color)
+    rl.draw_text_ex(self.font_bold, text, rl.Vector2(box.x + (box.width - sz.x) / 2, box.y + SLA_BADGE_PADDING_V),
                     SLA_BADGE_FONT_SIZE, 0, rl.Color(0, 0, 0, 255))
+    return box.y + box.height
 
   def _draw_sign_main(self, rect, alpha=1.0):
     speed_limit_warning_enabled = ui_state.speed_limit_mode is not None and ui_state.speed_limit_mode >= SpeedLimitMode.warning

@@ -25,7 +25,8 @@ ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
 }
-_LAST_VALIDATED_RAW: dict[str, dict | None] = {}
+# per slot, the raw bundle last found valid and whether its files were checked
+_LAST_VALIDATED_RAW: dict[str, tuple[dict, bool] | None] = {}
 
 
 def _compute_hash(file_path: str) -> str | None:
@@ -71,7 +72,21 @@ def _bundle_is_valid_locally(bundle: custom.ModelManagerSP.ModelBundle) -> bool:
              for file_name, expected_hash in _bundle_artifacts(bundle))
 
 
-def _bundle_needs_reset(active_bundle: custom.ModelManagerSP.ModelBundle, available_bundles: list[custom.ModelManagerSP.ModelBundle] | None) -> bool:
+def jetlink_drives_big_model(chestnut: bool | None = None) -> bool:
+  """Is the big model driven over Jetlink? True with the Jetlink setting on and
+  no chestnut fitted: the big model then runs on the phone or Jetson, which
+  keeps its own copy, and the comma never loads the big model's files. So a
+  big-model pick is only a name there: the model manager takes it without
+  downloading the comma's build, and keeps it without that file on the device.
+  With a chestnut fitted the comma runs the big model itself, as always."""
+  from openpilot.sunnypilot import jetlink_adapter  # standard library only at its top level
+  if not jetlink_adapter.link_on():
+    return False
+  return not (chestnut_present() if chestnut is None else chestnut)
+
+
+def _bundle_needs_reset(active_bundle: custom.ModelManagerSP.ModelBundle, available_bundles: list[custom.ModelManagerSP.ModelBundle] | None,
+                        check_files: bool = True) -> bool:
   if active_bundle is None:
     return False
 
@@ -95,7 +110,7 @@ def _bundle_needs_reset(active_bundle: custom.ModelManagerSP.ModelBundle, availa
     if set(_bundle_artifacts(active_bundle)) != set(_bundle_artifacts(matching_bundle)):
       return True
 
-  return not _bundle_is_valid_locally(active_bundle)
+  return check_files and not _bundle_is_valid_locally(active_bundle)
 
 
 def _parse_active_bundle(raw_bundle) -> "custom.ModelManagerSP.ModelBundle | None":
@@ -144,16 +159,19 @@ def _validate_active_bundle(params: Params, source: str, available_bundles: list
   if not raw_bundle:
     return
 
-  if _LAST_VALIDATED_RAW.get(key) == raw_bundle:
+  # a big-model pick driven over Jetlink has no files here to check. The
+  # flag is part of what is remembered, so fitting a chestnut later checks them
+  check_files = not (source == "chestnut" and jetlink_drives_big_model())
+  if _LAST_VALIDATED_RAW.get(key) == (raw_bundle, check_files):
     return
 
   active_bundle = _parse_active_bundle(raw_bundle)
-  if active_bundle is None or _bundle_needs_reset(active_bundle, available_bundles):
+  if active_bundle is None or _bundle_needs_reset(active_bundle, available_bundles, check_files):
     cloudlog.warning(f"Active model bundle invalid for {source}; resetting to default")
     params.remove(key)
     _LAST_VALIDATED_RAW[key] = None
   else:
-    _LAST_VALIDATED_RAW[key] = raw_bundle
+    _LAST_VALIDATED_RAW[key] = (raw_bundle, check_files)
 
 
 def validate_active_bundles(params: Params, source_bundles: dict[str, list[custom.ModelManagerSP.ModelBundle]]) -> None:

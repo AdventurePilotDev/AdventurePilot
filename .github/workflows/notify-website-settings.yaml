@@ -1,0 +1,45 @@
+# Tell the website (AdventurePilotDev/AdventurePilotWebsite) to refresh the branch badges on its Getting Started page.
+#
+# The website's refresh-settings.yml recomputes each feature's badge (dev / stg / rel) from the Sunnylink schema yaml
+# (openpilot/sunnypilot/sunnylink/settings_ui_src/pages/*.yaml) on the prebuilt branches, and opens a PR there only
+# when a badge changed. So this fires after every successful prebuild of a *-src branch, i.e. once the prebuilt
+# (dev, stg, rel, ...) has been published, which covers promotions as well as new settings landing on dev.
+#
+# Why workflow_run and not `push` on dev/stg/rel: the prebuilt branches are pushed by Build Prebuilt's publish job
+# with GITHUB_TOKEN, and pushes made with GITHUB_TOKEN don't trigger workflows. workflow_run always runs the default
+# branch's copy, so this only takes effect once it is on dev-src.
+#
+# Secret WEBSITE_DISPATCH_TOKEN: a token allowed to send repository_dispatch to AdventurePilotWebsite. A missing or
+# failing dispatch only fails this job; it never touches the build.
+name: Notify website of settings changes
+
+on:
+  workflow_run:
+    workflows: ["Build Prebuilt (ARM)"]
+    types: [completed]
+    branches: ['*-src']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    if: >-
+      github.repository == 'AdventurePilotDev/AdventurePilot' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch settings-yaml-changed to the website
+        env:
+          TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          SRC: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::WEBSITE_DISPATCH_TOKEN is not set"; exit 1; fi
+          body=$(jq -nc --arg b "$SRC" --arg s "$SHA" '{event_type:"settings-yaml-changed", client_payload:{branch:$b, sha:$s}}')
+          code=$(curl -sS -o /tmp/resp -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/AdventurePilotDev/AdventurePilotWebsite/dispatches -d "$body")
+          if [ "$code" != "204" ]; then echo "::error::dispatch returned HTTP $code"; cat /tmp/resp; exit 1; fi
+          echo "dispatched settings-yaml-changed for $SRC@$SHA"

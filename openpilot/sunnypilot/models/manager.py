@@ -21,7 +21,7 @@ from openpilot.common.hardware.hw import Paths
 
 from openpilot.cereal import messaging, custom
 from openpilot.sunnypilot.models.fetcher import ModelFetcher
-from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_selected_bundle,
+from openpilot.sunnypilot.models.helpers import (ACTIVE_BUNDLE_KEYS, get_active_bundle, get_selected_bundle, jetlink_drives_big_model,
                                                   resolve_bundle_by_ref, validate_active_bundles, verify_file)
 
 # (connect, read) seconds. read is per-request inactivity, not a total cap
@@ -433,6 +433,17 @@ class ModelManagerSP:
     """Main entry point for downloading a model bundle"""
     asyncio.run(self._download_bundle(model_bundle, destination_path, source))
 
+  def _take_without_download(self, model_bundle: custom.ModelManagerSP.ModelBundle, ref) -> None:
+    """A big-model pick while Jetlink drives the big model: the phone or Jetson
+    has its own copy and the comma never loads this one, so the pick goes
+    straight into the slot and the comma's ~800 MB build is not downloaded."""
+    cloudlog.info(f"big model {model_bundle.internalName} picked while Jetlink drives it: taken without a download")
+    self.params.put(ACTIVE_BUNDLE_KEYS["chestnut"], model_bundle.to_dict(), block=True)
+    self.active_bundle = get_active_bundle(self.params, chestnut=self.chestnut_present)
+    self._download_ref = ref
+    self._release_download_ref()
+    self._report_status()
+
   def _process_download_requests(self) -> None:
     # loops so a ref queued during a download starts in the same tick, without
     # the bar dropping to idle for a tick between the two transfers
@@ -445,6 +456,9 @@ class ModelManagerSP:
       if not resolved:
         return
       model_to_download, source = resolved
+      if source == "chestnut" and jetlink_drives_big_model():
+        self._take_without_download(model_to_download, ref_to_download)
+        continue
       self._download_ref = ref_to_download
       try:
         self.download(model_to_download, Paths.model_root(), source)
@@ -492,6 +506,8 @@ class ModelManagerSP:
     """ Clears the model cache directory of all files except those in the active model bundle."""
     active_files = []
     for source in ACTIVE_BUNDLE_KEYS:
+      if source == "chestnut" and jetlink_drives_big_model():
+        continue  # the big pick drives over Jetlink, which never loads the comma's copy
       if selected_bundle := get_selected_bundle(self.params, source):
         for model in selected_bundle.models:
           if model.artifact.fileName:
