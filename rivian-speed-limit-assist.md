@@ -2,7 +2,7 @@
 
 **Applies to:** Rivian R1T / R1S with openpilot longitudinal control (the xnor longitudinal harness or the xnor Extreme (angle) harness, or, on a Gen 1 truck, alpha longitudinal on the comma harness). With stock longitudinal (the truck's own cruise control), Assist stays unavailable. Custom speed limit offsets work on any car.
 
-**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 17 December 2026, and on `stg` and `rel` since 29 December 2026. That includes the comma-harness changes (the limit sets the cruising speed, Maximum Cruise Speed) and the 5 km hold, which were added on 20 December 2026.
+**Where it has landed:** every current branch: `rel`, `stg` and `dev`. On `dev` since 17 December 2026, and on `stg` and `rel` since 29 December 2026. That includes the comma-harness changes (the limit sets the cruising speed, Maximum Cruise Speed) and the 5 km hold, which were added on 20 December 2026. [Pausing it with a tap](#pausing-it-for-a-drive) is only on `dev` so far.
 
 **Menu location:**
 - comma 3 / 3X: **Settings > Cruise > Speed Limit > Speed Limit**, set to **Assist**.
@@ -38,6 +38,18 @@ Without the longitudinal kit, the stalk can only set the speed the truck is alre
 - **Maximum Cruise Speed** (off by default) sets a top speed for the comma harness, for example when towing: Assist still raises the speed to the limit plus offset and slows for lower limits, but never above it, and the stalk can't set a speed above it. Engaging faster than it brings the truck down to it.
 
 Trucks with the longitudinal kit or the angle harness are unchanged.
+
+### Pausing it for a drive
+
+*On `dev` since 1 January 2027; not on `stg` or `rel` yet.*
+
+With **Speed Limit = Assist**, one tap pauses Assist and another resumes it.
+
+- **comma 3 / 3X:** tap the speed limit sign, or the SLA badge under it.
+- **comma 4:** tap the SLA badge at the top right of the camera view. This has not been tried on a real comma 4 yet.
+- The badge is green **SLA** when Assist is on and amber **SLA OFF** when it is paused.
+- While it is paused, the truck drives at your own set speed. **On the comma harness that is the stalk speed, which can be above the limit.**
+- The pause lasts for the drive. Your saved setting does not change, and the next drive starts with Assist on. A tap cannot turn Assist on if you use Warning or Information.
 
 ### Where the limits come from
 

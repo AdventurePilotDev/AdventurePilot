@@ -9,19 +9,27 @@ source tree so the docs can change without touching a code branch.
 
 ## Which branch has what
 
-Since 29 December 2026 the three branches, `rel`, `stg` and `dev`, carry the same features, and each one works
-with every Rivian harness. Everything in these guides is on all three.
+All three branches, `rel`, `stg` and `dev`, work with every Rivian harness. `rel` and `stg` carry the same
+features. `dev` has moved ahead since 1 January 2027.
 
-| Branch | First version with everything here |
+| Branch | What it has |
 | :---- | :---- |
-| `rel` | 2027.001.000 |
-| `stg` | 2026.12.20-114 |
-| `dev` | 2026.12.20-114 |
+| `rel` | Everything up to the 20 December 2026 update, from version 2027.001.000 |
+| `stg` | The same, from version 2026.12.20-114 |
+| `dev` | The same, plus the [1 January 2027 update](notice-dev-update-2027-01-01.md), from version 2027.01.01-129 |
 
-`rel-a`, `stg-a` and `dev-a` used to be separate builds for the xnor Extreme (angle) harness. Today they are
-the same builds as `rel`, `stg` and `dev`, so you no longer need an `-a` branch for that harness.
+**Only on `dev` for now:**
 
-New features reach `dev` first, so `dev` will move ahead again. Each guide says where its feature has landed.
+- Rivian: the truck lets go of the brake sooner when the car ahead pulls away.
+- Rivian: tap to pause Speed Limit Assist for the drive.
+- Rivian: Always-Torque Below Speed shows km/h in Sunnylink on a metric device.
+- Jetlink: picking a big model no longer downloads about 800 MB to the comma.
+
+`rel-a`, `stg-a` and `dev-a` used to be separate builds for the xnor Extreme (angle) harness. You no longer need
+an `-a` branch for that harness. `dev-a` is gone: use `dev`. `rel-a` and `stg-a` are copies of `rel` and `stg` for
+now and will go away later, so switch to `rel` or `stg`.
+
+New features reach `dev` first. Each guide says where its feature has landed.
 
 ## Guides
 
@@ -62,8 +70,10 @@ New features reach `dev` first, so `dev` will move ahead again. Each guide says 
 
 ### Update notices, newest first
 
-These were written when each update reached `dev` and `dev-a`. Everything in them is now on `stg` and `rel` too.
+These were written when each update reached `dev` (and `dev-a`, until it was retired). The January 2027 update
+is only on `dev` so far. Everything in the older ones is on `stg` and `rel` too.
 
+- [AdventurePilot dev: what's new (1 January 2027)](notice-dev-update-2027-01-01.md)
 - [AdventurePilot dev and dev-a: what's new (20 December 2026)](notice-dev-update-2026-12-20.md)
 - [AdventurePilot dev and dev-a: what's new (17 December 2026)](notice-dev-update-2026-12-17.md)
 - [AdventurePilot dev and dev-a: what's new (mid-December 2026)](notice-dev-update-2026-12-unified.md)
