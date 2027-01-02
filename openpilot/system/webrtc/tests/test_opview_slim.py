@@ -19,13 +19,13 @@ class TestOpviewSlim:
       cs.gearShifter = "drive"
       cs.cruiseState.enabled = True
       cs.cruiseState.speed = 30.
-      cs.steeringPressed = True  # not read by opview
+      cs.yawRate = 0.1  # not read by opview
     out = opview_slim.slim("carState", _reader("carState", build))
     assert out["vEgo"] == 17.123
     assert out["leftBlinker"] is True
     assert out["gearShifter"] == "drive"
     assert out["cruiseState"] == {"enabled": True}
-    assert "steeringPressed" not in out
+    assert "yawRate" not in out
     json.dumps(out)
 
   def test_union_keeps_the_active_member(self):
@@ -72,6 +72,51 @@ class TestOpviewSlim:
     assert "params" not in out
     json.dumps(out)
 
+  def test_speed_plan_carries_what_the_3x_shows(self):
+    def build(plan):
+      plan.modelSpeedOff = True
+      plan.longitudinalPlanSource = "speedLimitAssist"
+      plan.speedLimit.assist.active = True
+      plan.speedLimit.assist.vTarget = 13.88889
+      plan.smartCruiseControl.map.active = True
+      plan.smartCruiseControl.curve.governorActive = True
+      plan.vTarget = 20.  # not read by opview
+    out = opview_slim.slim("longitudinalPlanSP", _reader("longitudinalPlanSP", build))
+    assert out["modelSpeedOff"] is True
+    assert out["longitudinalPlanSource"] == "speedLimitAssist"
+    assert out["speedLimit"]["assist"]["active"] is True
+    assert out["speedLimit"]["assist"]["vTarget"] == 13.889
+    assert out["smartCruiseControl"]["map"] == {"enabled": False, "active": True}
+    assert out["smartCruiseControl"]["curve"]["governorActive"] is True
+    assert "vTarget" not in out
+    json.dumps(out)
+
+  def test_one_message_alerts_are_urgent(self):
+    def plan(**alerts):
+      def build(p):
+        for name, on in alerts.items():
+          setattr(p.e2eAlerts, name, on)
+      return _reader("longitudinalPlanSP", build)
+    assert opview_slim.urgent("longitudinalPlanSP", plan(greenLightAlert=True))
+    assert opview_slim.urgent("longitudinalPlanSP", plan(leadDepartAlert=True))
+    assert not opview_slim.urgent("longitudinalPlanSP", plan())
+    assert not opview_slim.urgent("carState", _reader("carState", lambda cs: None))
+
+  def test_new_services_are_trimmed(self):
+    def torque(p):
+      p.valid = True
+      p.frictionCoefficientFiltered = 0.123456
+      p.init("points", 1)[0] = [1., 2.]
+    out = opview_slim.slim("lateralTorqueParameters", _reader("lateralTorqueParameters", torque))
+    assert out == {"valid": True, "latAccelFactorFiltered": 0., "frictionCoefficientFiltered": 0.123}
+
+    def blendful(m):
+      m.blendfulTrust = 0.5
+      m.modelCurvature = 0.1  # not read by opview
+    out = opview_slim.slim("modelDataV2SP", _reader("modelDataV2SP", blendful))
+    assert out["blendfulTrust"] == 0.5
+    assert "modelCurvature" not in out
+
   def test_unlisted_service_is_sent_whole_with_rounded_floats(self):
     def build(gps):
       gps.latitude = 45.123456789
@@ -104,3 +149,38 @@ def test_longitudinal_plan_explicitly_empty():
     assert message.allowThrottle is False
     assert opview_slim.slim('longitudinalPlan', message) == {}
     assert json.dumps(opview_slim.slim('longitudinalPlan', message)) == '{}'
+
+
+def test_the_angle_sent_to_the_truck_is_kept():
+  def build(co):
+    co.actuatorsOutput.steeringAngleDeg = 4.5
+    co.actuatorsOutput.gas = 0.2  # not read by opview
+  out = opview_slim.slim("carOutput", _reader("carOutput", build))
+  assert out["actuatorsOutput"]["steeringAngleDeg"] == 4.5
+  assert "gas" not in out["actuatorsOutput"]
+
+
+def test_extras_leave_the_position_out():
+  def build(g):
+    g.latitude, g.longitude, g.speed, g.altitude = 45.123456, -75.123456, 12.3456, 90.
+  for service in ("gpsLocation", "gpsLocationExternal"):
+    out = opview_slim.slim(service, _reader(service, build), extra=True)
+    assert out["speed"] == 12.346 and out["altitude"] == 90.
+    assert "latitude" not in out and "longitude" not in out
+
+
+def test_extras_are_slowed():
+  assert set(opview_slim.OPVIEW_EXTRA_FIELDS) == set(opview_slim.OPVIEW_EXTRA_RATES_HZ)
+  for service in opview_slim.OPVIEW_EXTRA_FIELDS:
+    assert opview_slim.min_gap_s(service, extra=True) >= 0.09
+
+
+def test_face_and_road_tilt():
+  def face(d):
+    d.leftDriverData.faceOrientation = [0.1, 0.2, 0.3]
+  out = opview_slim.slim("driverStateV2", _reader("driverStateV2", face), extra=True)
+  assert out["leftDriverData"] == {"faceOrientation": [0.1, 0.2, 0.3]}
+
+  def roll(v):
+    v.roll = 0.01234
+  assert opview_slim.slim("vehicleParameters", _reader("vehicleParameters", roll), extra=True) == {"roll": 0.01234}
