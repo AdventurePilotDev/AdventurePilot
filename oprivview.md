@@ -1,12 +1,23 @@
-# OPRivView
+# GeoRivView
+
+*Called OPRivView until November 2026. Only the name has changed.*
 
 **Applies to:** comma 3X and comma four, on any car. Built with the Rivian in mind, including the EV Play box that puts Android on a Rivian's center screen.
 
-OPRivView is an Android app that shows your comma device's driving screen live on a phone, tablet or car head unit. You see the road camera with the overlay on top: the planned path, lane lines, lead car, speeds, alerts, the state of steering and cruise control, and the [Lane Centering](lane-centering.md) readout.
+GeoRivView is an Android app that shows your comma device's driving screen live on a phone, tablet or car head unit. You see the road camera with the overlay on top: the planned path, lane lines, lead car, speeds, alerts, the state of steering and cruise control, and the [Lane Centering](lane-centering.md) readout.
 
 **It only watches.** Nothing in the app changes how the car drives or any setting on the comma.
 
 **Where it has landed:** the device side is on every current branch: `rel`, `stg` and `dev`. It reached `stg` and `rel` on 29 December 2026. It is off by default.
+
+### The two views
+
+- **Classic** looks like the comma 3X's own screen.
+- **Detailed** shows the camera picture small, with the driving data in cards around it: steering, speed limit, acceleration, lead car, driver and road, and the driving model in use.
+
+Switch between them with the button on the screen or a sideways swipe. In the app's settings, **Choose parts** lets you show or hide each part of the screen. Some parts need a newer AdventurePilot and stay hidden until you have it.
+
+The two views need app version 0.1.2-rivian.12 or later.
 
 ---
 
@@ -14,8 +25,8 @@ OPRivView is an Android app that shows your comma device's driving screen live o
 
 AdventurePilot supplies the comma side. The app itself is a separate project, built and released from [Geomglot/opview](https://github.com/Geomglot/opview), and it is not an AdventurePilot release.
 
-- **Download:** the newest `OPRivView-<version>.apk` from [Geomglot/opview releases](https://github.com/Geomglot/opview/releases). Releases are marked "Pre-release"; that is normal.
-- **Full guide to the app:** the [OPRivView user guide](https://github.com/Geomglot/opview/blob/rivian-support/docs/USER_GUIDE.md) covers installing on a phone or an EV Play, the three layouts, every setting and troubleshooting.
+- **Download:** the newest `GeoRivView-<version>.apk` from [Geomglot/opview releases](https://github.com/Geomglot/opview/releases). Releases are marked "Pre-release"; that is normal.
+- **Full guide to the app:** the [GeoRivView user guide](https://github.com/Geomglot/opview/blob/rivian-support/docs/USER_GUIDE.md) covers installing on a phone or an EV Play, the two views, every setting and troubleshooting.
 
 If the app proves successful, the APK work may eventually move into AdventurePilot. For now, go to the Geomglot repository for the app and report app problems there.
 
@@ -49,7 +60,7 @@ It takes effect the next time the car is turned on.
 
 Follow the [install steps in the user guide](https://github.com/Geomglot/opview/blob/rivian-support/docs/USER_GUIDE.md#installing). After the first install the app offers its own updates.
 
-> **EV Play warning: never set a password on the EV Play while installing OPRivView.** If anything on the EV Play asks you to set a password, PIN or screen lock, do not do it. Back out instead. A password makes the EV Play unreachable, and getting it back takes a tricky recovery process. If it happens, contact EV Play support at alex@evplay.net for recovery instructions.
+> **EV Play warning: never set a password on the EV Play while installing GeoRivView.** If anything on the EV Play asks you to set a password, PIN or screen lock, do not do it. Back out instead. A password makes the EV Play unreachable, and getting it back takes a tricky recovery process. If it happens, contact EV Play support at alex@evplay.net for recovery instructions.
 
 ### 3. Put both on one network
 
@@ -62,7 +73,7 @@ Any of these works:
 
 ### 4. Start the car
 
-Open OPRivView. It finds the comma by itself. The picture appears once the comma is driving, which means the car is on. If it cannot find the comma, enter the comma's IP address in the app's settings. The address is shown on the comma under **Settings > Network > Advanced**.
+Open GeoRivView. It finds the comma by itself. The picture appears once the comma is driving, which means the car is on. If it cannot find the comma, enter the comma's IP address in the app's settings. The address is shown on the comma under **Settings > Network > Advanced**.
 
 ---
 
@@ -116,7 +127,7 @@ For anything else about the app, see the [troubleshooting table in the user guid
 ## Credits
 
 - [eFiniLan/opview](https://github.com/eFiniLan/opview), the original app.
-- [Gerrylum](https://github.com/gerrylum/opview), for the Enhanced and Detailed layouts, the settings menu, in-app updates, the OPRivView name and icon, and much of the comma-side streaming work.
+- [Gerrylum](https://github.com/gerrylum/opview), for the settings menu, in-app updates, the earlier OPRivView name and icon, and much of the comma-side streaming work. The cards in Detailed and the Choose parts picture are based on [RiView](https://github.com/gerrylum/RiView), by Gerrylum and contributors.
 - [Geomglot](https://github.com/Geomglot/opview), for sunnypilot support, the lane centering readout and the releases.
 - [inertiaimpact](https://github.com/inertiaimpact/OPWebView), for the OP WebView web client.
 - [comma.ai openpilot](https://github.com/commaai/openpilot), whose driving screen it reproduces.

@@ -58,7 +58,7 @@ New features reach `dev` first, so `dev` will move ahead again. Each guide says 
 - [OSM Maps: Download Only the Area Around You](osm-map-area.md)
 - [GPS / WHEEL Speed Badge](speed-badge.md)
 - [Screen Saver](screen-saver.md)
-- [OPRivView](oprivview.md)
+- [GeoRivView](oprivview.md)
 
 ### Update notices, newest first
 

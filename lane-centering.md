@@ -120,7 +120,7 @@ There is no room for the numbers on a comma 4 screen, so you get the bar on its 
 
 ### On a phone or the Rivian's center screen
 
-The OPRivView app can show the same readout, with the same colors, on an Android phone or head unit. See [OPRivView](oprivview.md).
+The GeoRivView app can show the same readout, with the same colors, on an Android phone or head unit. See [GeoRivView](oprivview.md).
 
 ### When to leave it on
 
@@ -319,4 +319,4 @@ Using both at once means two settings fighting over the same thing. Pick one. If
 
 - [Curve Speed Control](curve-speed-control.md) - the longitudinal equivalent, slowing for curves rather than positioning within the lane.
 - [Rivian MADS](rivian-mads.md) - how lateral control gets engaged in the first place.
-- [OPRivView](oprivview.md) - the app that shows the driving screen, including this readout, on an Android device.
+- [GeoRivView](oprivview.md) - the app that shows the driving screen, including this readout, on an Android device.
