@@ -98,6 +98,16 @@ separate project, not part of AdventurePilot: report problems with it on [its ow
 
 ---
 
+## Using RiView instead
+
+[RiView](https://github.com/gerrylum/RiView), by Gerrylum and contributors, is another app that shows the comma's driving screen. Its driving view should continue to work with AdventurePilot. Turn on **opview Screen Streaming** and put both devices on one network, as in steps 1 and 3 above.
+
+Some of its features need EVPilot, Gerrylum's own fork, and do not work with AdventurePilot: the TRUCK page, your Rivian's own trip, and the lane guard display. RiView also cannot send a destination to the comma, because AdventurePilot ignores anything an app sends while streaming is on.
+
+RiView is a separate project, not part of AdventurePilot: report problems with it on [its own repository](https://github.com/gerrylum/RiView).
+
+---
+
 ## What to be aware of
 
 - **Anyone on the same network can watch while this is on.** There is no login. The road camera and driving data are visible to any device on that network that asks for them, so use a network you trust, such as your own hotspot, and leave the setting off otherwise.
