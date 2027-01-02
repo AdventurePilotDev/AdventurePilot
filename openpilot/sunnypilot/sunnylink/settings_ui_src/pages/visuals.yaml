@@ -19,7 +19,8 @@ sections:
   - key: TorqueBar
     widget: toggle
     title: Steering Arc
-    description: Display steering arc on the driving screen when lateral control is enabled.
+    description: Display steering arc on the driving screen when lateral control is enabled. With Lane Centering on, tap
+      the bottom center of the driving screen to swap it with the lane centering display.
     visibility:
     - $ref: '#/macros/hide_on_mici'
   - key: ShowTurnSignals

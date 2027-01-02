@@ -164,7 +164,8 @@ class LaneCenteringSettingsLayout(Widget):
                              "how hard. The bar fills to the side the car is being pulled, stays dim while the car is " +
                              "already close enough to the middle, and turns gray when the lane lines cannot be trusted. " +
                              "While One-Line Mode is keeping the car clear of a single line the bar turns light blue, a " +
-                             "mark at its end shows which side that line is on, and the screen says \"one line\"."),
+                             "mark at its end shows which side that line is on, and the screen says \"one line\".") + " " +
+                          tr("Tap the bottom center of the driving screen to swap it with the steering arc."),
     )
 
     return [

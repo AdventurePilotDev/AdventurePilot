@@ -9,6 +9,9 @@ import raylib_nb as rl
 from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
+from openpilot.selfdrive.ui.onroad.alert_renderer import AlertSize, get_alert
+from openpilot.selfdrive.ui.sunnypilot.onroad.alert_renderer import AlertRendererSP
+from openpilot.selfdrive.ui.sunnypilot.onroad.bottom_display import BottomDisplay, BottomDisplayButton, shown_bottom_display
 from openpilot.selfdrive.ui.sunnypilot.onroad.developer_ui import DeveloperUiRenderer, DeveloperUiState, get_bottom_dev_ui_offset
 from openpilot.selfdrive.ui.sunnypilot.onroad.lane_centering_indicator import LaneCenteringIndicator
 from openpilot.selfdrive.ui.sunnypilot.onroad.road_name import RoadNameRenderer
@@ -47,6 +50,8 @@ class HudRendererSP(HudRenderer):
     self.speed_renderer = SpeedRenderer()
     self.lane_centering_indicator = LaneCenteringIndicator()
     self._torque_bar = TorqueBar(scale=3.0, always=True)
+    self.bottom_display_button = BottomDisplayButton()
+    self._alert_layout = AlertRendererSP()  # never drawn: says where an alert goes, so lane centering can stay above it
     self.steering_mode_button = SteeringModeButton()
     self.model_speed_button = ModelSpeedButton()
     self.sla_pause_button = SlaPauseButton()
@@ -75,6 +80,7 @@ class HudRendererSP(HudRenderer):
     self.turn_signal_controller.update()
     self.circular_alerts_renderer.update()
     self.speed_renderer.update()
+    self.bottom_display_button.update()
     self.lane_centering_indicator.update()
 
   def _get_icbm_status(self):
@@ -184,14 +190,23 @@ class HudRendererSP(HudRenderer):
                     value_color)
 
   def user_interacting(self) -> bool:
-    # the road view skips its own tap action (the sidebar) while the steering-mode wheel, the MAX box or the speed
-    # limit sign is pressed
+    # the road view skips its own tap action (the sidebar) while the steering-mode wheel, the MAX box, the speed
+    # limit sign or the bottom display is pressed
     return ((self.steering_mode_button.visible() and self.steering_mode_button.is_pressed) or
             (self.model_speed_button.visible() and self.model_speed_button.is_pressed) or
-            (self.sla_pause_button.visible() and self.sla_pause_button.is_pressed))
+            (self.sla_pause_button.visible() and self.sla_pause_button.is_pressed) or
+            (self.bottom_display_button.visible() and self.bottom_display_button.is_pressed))
 
   def _draw_current_speed(self, rect: rl.Rectangle) -> None:
     self.speed_renderer.render(rect)
+
+  def _above_bottom_bars(self, rect: rl.Rectangle) -> rl.Rectangle:
+    """rect without the part covered by the developer bar and by a small or mid alert."""
+    bottom = rect.y + rect.height - get_bottom_dev_ui_offset()
+    alert = get_alert(ui_state.sm)
+    if alert and alert.size != AlertSize.full:
+      bottom = min(bottom, self._alert_layout._get_alert_rect(rect, alert.size).y)
+    return rl.Rectangle(rect.x, rect.y, rect.width, bottom - rect.y)
 
   def _render(self, rect: rl.Rectangle) -> None:
     self._set_speed_rect = None
@@ -201,14 +216,19 @@ class HudRendererSP(HudRenderer):
     if self._set_speed_rect is not None and self.model_speed_button.visible():
       self.model_speed_button.render(self._set_speed_rect)
 
-    if ui_state.torque_bar:
+    bottom_display = shown_bottom_display()
+    if bottom_display == BottomDisplay.STEERING_ARC:
       torque_rect = rect
       if ui_state.developer_ui in (DeveloperUiState.BOTTOM, DeveloperUiState.BOTH):
         torque_rect = rl.Rectangle(rect.x, rect.y, rect.width, rect.height - get_bottom_dev_ui_offset())
       self._torque_bar.render(torque_rect)
 
     self.developer_ui.render(rect)
-    self.lane_centering_indicator.render(rect)
+    if bottom_display == BottomDisplay.LANE_CENTERING:
+      self.lane_centering_indicator.render(self._above_bottom_bars(rect))
+    if self.bottom_display_button.visible():
+      self.bottom_display_button.render(self.bottom_display_button.place(rect))
+      self.bottom_display_button.draw_label(self._above_bottom_bars(rect))
     self.road_name_renderer.render(rect)
     self.speed_limit_renderer.sla_paused = self.sla_pause_button.visible() and self.sla_pause_button.paused
     self.speed_limit_renderer.render(rect)
