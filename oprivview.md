@@ -77,6 +77,20 @@ Open GeoRivView. It finds the comma by itself. The picture appears once the comm
 
 ---
 
+## Watching a drive again: GeoRivView Replay
+
+GeoRivView Replay is a separate app for Windows, Mac and Linux computers. It plays back a drive you have already made, drawn as it looks in GeoRivView, and saves any part of it as an MP4 video. You can choose Classic or Detailed, whichever you used in the car.
+
+It works from the drive's recorded logs and video, so **opview Screen Streaming** does not need to be on. It gets them from the comma, from your comma Connect account, or from your own archive, such as a NAS or a USB disk.
+
+- **Download:** the newest "GeoRivView Replay" release from [Geomglot/opview releases](https://github.com/Geomglot/opview/releases). It is an early test version.
+- **Install:** [Windows](https://github.com/Geomglot/opview/blob/rivian-support/replay/docs/INSTALL-WINDOWS.md), [Mac](https://github.com/Geomglot/opview/blob/rivian-support/replay/docs/INSTALL.md) or [Linux](https://github.com/Geomglot/opview/blob/rivian-support/replay/docs/INSTALL-LINUX.md).
+- **How to use it:** the [Replay user guide](https://github.com/Geomglot/opview/blob/rivian-support/replay/docs/USER_GUIDE.md).
+
+A saved video shows where you drove, so think about that before you share one.
+
+---
+
 ## Watching in a web browser: OP WebView
 
 There is also a web version, [OP WebView](https://inertiaimpact.github.io/OPWebView/), made by inertiaimpact. It shows the
