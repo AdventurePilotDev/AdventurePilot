@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.selfdrive.ui.sunnypilot.onroad.bottom_display import BottomDisplay, shown_bottom_display
 from openpilot.selfdrive.ui.ui_state import UIStatus, ui_state
 from openpilot.system.ui.lib.application import gui_app
 
@@ -26,7 +27,7 @@ class AugmentedRoadViewSP:
   def update_fade_out_bottom_overlay(self, _content_rect):
     # Fade out bottom of overlays for looks (only when engaged)
     fade_alpha = self._fade_alpha_filter.update(ui_state.status != UIStatus.DISENGAGED)
-    if ui_state.torque_bar and fade_alpha > 1e-2:
+    if shown_bottom_display() == BottomDisplay.STEERING_ARC and fade_alpha > 1e-2:
       # the device UI renders in software: a full-screen texture blend drops tizi from 20 to 10 fps
       h = _content_rect.height * FADE_HEIGHT
       y = _content_rect.y + _content_rect.height - h

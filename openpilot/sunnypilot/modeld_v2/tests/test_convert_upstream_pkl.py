@@ -105,13 +105,20 @@ class TestConvertUpstreamPkl(OpenpilotTestCase):
     self.assert_matches_eager(plain, 3)
     self.assert_matches_eager(plain, 4)
 
-  def test_pickle_round_trip_through_main(self):
-    from examples.openpilot.helpers import dump_pickle, load_pickle
-    pkl, out = os.path.join(self.tmp.name, "tiny_tinygrad.pkl"), os.path.join(self.tmp.name, "tiny_plain.pkl")
-    dump_pickle({"run": self.jit(), "input_specs": self.input_specs, "output_specs": self.output_specs, "metadata": {"name": "tiny"}}, pkl)
+  def save_upstream(self) -> str:  # in the format this tinygrad's openpilot helpers write: a pickle, or safetensors after commaai's 2026-12-23 bump
+    import examples.openpilot.helpers as helpers
+    metadata = {"input_specs": self.input_specs, "output_specs": self.output_specs, "metadata": {"name": "tiny"}}
+    if hasattr(helpers, "save_artifact"):
+      helpers.save_artifact(path := os.path.join(self.tmp.name, "tiny_tinygrad.safetensors"), self.jit(), **metadata)
+    else:
+      helpers.dump_pickle({"run": self.jit(), **metadata}, path := os.path.join(self.tmp.name, "tiny_tinygrad.pkl"))
+    return path
 
-    artifact = load_pickle(pkl, out_of_band=True)
-    artifact["run"].captured._linear = convert_upstream_pkl.lower_and_compile(artifact["run"].captured._linear)
+  def test_pickle_round_trip_through_main(self):
+    pkl, out = self.save_upstream(), os.path.join(self.tmp.name, "tiny_plain.pkl")
+    artifact = convert_upstream_pkl.load_upstream(pkl)
+    assert artifact["input_specs"] == self.input_specs and artifact["output_specs"] == self.output_specs and artifact["metadata"] == {"name": "tiny"}
+    convert_upstream_pkl.lower(artifact["run"])
     self.assert_matches_eager(PlainJit(*self.convert(artifact["run"])), 5)
 
     with mock.patch.object(sys, "argv", ["convert_upstream_pkl", pkl, out]):

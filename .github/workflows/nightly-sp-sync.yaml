@@ -1,13 +1,15 @@
 name: Weekly SP Sync
 
 # Weekly: merge sunnypilot/master into the dev source, re-vendoring the opendbc submodule whenever SP
-# bumps it, then carry that into the angle trunk.
-# Since 2026-11-29, dev-src / dev-a-src are PR-only (branch ruleset) and dev / dev-a are CI prebuilts, so
+# bumps it.
+# Since 2026-11-29, dev-src is PR-only (branch ruleset) and dev is a CI prebuilt, so
 # the sync goes through the same gate as any other change (AGENTS.md golden rule 9):
-#   clean merge -> push upcoming/dev (and upcoming/dev-a) -> dispatch Build Prebuilt (ARM), which builds
+#   clean merge -> push upcoming/dev -> dispatch Build Prebuilt (ARM), which builds
 #   upcoming/<x>-pre -> 3X bench posts bench/* statuses -> PR upcoming/dev -> dev-src (opened here if none
 #   is open) -> merged by a human after the checks and a drive.
 #   Any unresolved conflict -> commit nothing, fail; the red run is the notification.
+# The angle trunk (dev-a-src / upcoming/dev-a) was retired 2026-12-29: dev carries the unified
+# torque+angle code, so there is no second trunk to carry the sync into.
 # upcoming/<x> is reused while it still holds unmerged work (it contains the -src tip); once fully merged
 # it restarts from the -src tip. If it has diverged (unmerged work that no longer contains the -src tip),
 # the step stops for a human rather than overwrite it.
@@ -56,9 +58,9 @@ jobs:
             fi
             git checkout -q -B "$up" "origin/$src"; UP_LEASE=""; return 0
           }
-          testing_paused() { # true while an open upcoming/dev or upcoming/dev-a PR carries the 'testing' label
+          testing_paused() { # true while an open upcoming/dev PR carries the 'testing' label
             local n
-            n=$(gh pr list --state open --label testing --json headRefName --jq '[.[] | select(.headRefName == "upcoming/dev" or .headRefName == "upcoming/dev-a")] | length')
+            n=$(gh pr list --state open --label testing --json headRefName --jq '[.[] | select(.headRefName == "upcoming/dev")] | length')
             [ "${n:-0}" -gt 0 ]
           }
           publish_upcoming() { # <upcoming-branch> <pr-base> <title>
@@ -150,56 +152,6 @@ jobs:
             echo '```'
             echo
             echo "Resolve locally: \`git merge sunnypilot/master\` on \`upcoming/dev\` (from \`dev-src\`), fix, push \`upcoming/dev\`, and PR it into \`dev-src\`."
-          } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
-          git merge --abort || git reset --hard HEAD
-          exit 1
-
-      - name: Advance upcoming/dev-a (angle trunk)
-        # Runs even if the SP sync above failed: the angle trunk follows the dev source, not sunnypilot.
-        # When the sync is stuck on a conflict for days, dev-a must still catch up to wherever dev already
-        # is; otherwise it drifts for as long as the sync is red (how stg-a-src ended up 263 commits behind).
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # dev-a-src is dev-src + the Rivian angle layer. Same coupling as the release pipeline:
-          # upcoming/dev-a = upcoming/dev + the angle layer, built and benched together, merged dev first.
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git merge --abort 2>/dev/null || true
-          . /tmp/upcoming.sh
-          if testing_paused; then
-            echo "An upcoming/* PR is labelled 'testing': leaving upcoming/dev-a alone."
-            exit 0
-          fi
-          git fetch -q origin dev-src
-          if git ls-remote --exit-code --heads origin upcoming/dev >/dev/null 2>&1; then
-            git fetch -q origin upcoming/dev; DEV=$(git rev-parse origin/upcoming/dev)
-          else
-            DEV=$(git rev-parse origin/dev-src)
-          fi
-          start_upcoming upcoming/dev-a dev-a-src
-
-          if git merge-base --is-ancestor "$DEV" HEAD; then
-            echo "upcoming/dev-a already contains $(git rev-parse --short "$DEV"); nothing to do."
-            exit 0
-          fi
-
-          if git merge --no-edit "$DEV"; then
-            publish_upcoming upcoming/dev-a dev-a-src "Weekly: carry upcoming/dev $(git rev-parse --short "$DEV") into dev-a"
-            echo "upcoming/dev-a advanced to $(git rev-parse --short "$DEV"); Build Prebuilt dispatched"
-            exit 0
-          fi
-
-          {
-            echo "### upcoming/dev-a could not take \`$(git rev-parse --short "$DEV")\` cleanly"
-            echo
-            echo "Conflicted paths:"
-            echo '```'
-            git diff --name-only --diff-filter=U
-            echo '```'
-            echo
-            echo "Resolve locally with the AGENTS.md merge-tree method (merge base = the dev-src tip dev-a-src was built on), push \`upcoming/dev-a\`, and PR it into \`dev-a-src\`."
           } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
           git merge --abort || git reset --hard HEAD
           exit 1

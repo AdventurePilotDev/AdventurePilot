@@ -12,6 +12,8 @@ from opendbc.car.structs import car
 from openpilot.cereal import messaging
 from openpilot.common.params import Params, UnknownKeyName
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.jetlink_adapter import link_on
+from openpilot.sunnypilot.models.model_name import DEFAULT_BIG_MODEL, DEFAULT_MODEL
 from openpilot.system.webrtc import opview_slim
 from openpilot.system.webrtc.device.messaging import CerealOutgoingMessageProxy
 
@@ -28,6 +30,8 @@ OPVIEW_FAILURE_LOG_INTERVAL_S = 1.
 # anything into openpilot, because incoming_services drops every incoming service while opview is on. The opview
 # app sends no Origin and is unaffected. Add a site here only when a web client really needs it.
 CORS_ORIGINS = ("https://inertiaimpact.github.io",)
+
+STOCK_RUNNER = 2  # ModelRunnerTypeCache: custom.ModelManagerSP.Runner.stock
 
 
 def cors_origin_allowed(origin: str | None) -> bool:
@@ -54,12 +58,15 @@ def incoming_services(requested: list[str], opview: bool) -> list[str]:
 
 
 def opview_model(m) -> dict[str, Any]:
-  # only the modelV2 fields opview draws (path, lane lines, road edges, acceleration, confidence);
+  # only the modelV2 fields opview draws (path, lane lines, Blendful's center line, road edges, acceleration, confidence);
   # the full message is ~32 kB of JSON and most of webrtcd's work at 20 Hz
   return {
     "position": _xyz(m.position),
     "laneLines": [_xyz(line) for line in m.laneLines],
+    # the big model (on a chestnut, or on a phone or Jetson over Jetlink) made this message, not the comma's own
+    "big": m.big,
     "laneLineProbs": [round(p, 3) for p in m.laneLineProbs],
+    "laneLineStds": [round(sd, 3) for sd in m.laneLineStds],
     "roadEdges": [_xyz(edge) for edge in m.roadEdges],
     "roadEdgeStds": [round(sd, 3) for sd in m.roadEdgeStds],
     "acceleration": {"x": [round(a, 3) for a in m.acceleration.x]},
@@ -76,11 +83,12 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
   opviewParams message with the UI settings the app cannot otherwise see, and data-health logging."""
 
   def __init__(self, services: list[str], enabled: bool = True):
-    super().__init__(services, enabled, raw=False)
+    self._extras = set(opview_slim.OPVIEW_EXTRA_FIELDS) - set(services)
+    super().__init__([*services, *sorted(self._extras)], enabled, raw=False)
     self.params = Params()
     self._last_sent: dict[str, float] = {}
     self._last_params_sent = 0.
-    self._car: tuple[str, int] | None = None
+    self._car: tuple[str, int, bool] | None = None
     # data health, for the saved logs (swaglog): a frozen opview overlay can then be traced to the comma or not
     self._stats = {"sent": 0, "queued": 0, "closed": 0, "failures": 0, "bytes": 0}
     self._last_stats_log = time.monotonic()
@@ -119,14 +127,14 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       cloudlog.event("webrtcd.opview.send_failure", failures=self._stats["failures"],
                      exception=traceback.format_exc(limit=4), error=True)
 
-  def _car_brand_flags(self) -> tuple[str, int]:
+  def _car_info(self) -> tuple[str, int, bool]:
     # carParams is only published every ~50 s, so use the copy the car interface saves at start-up
     if self._car is None:
       cp_bytes = self.params.get("CarParamsPersistent")
       if not cp_bytes:
-        return "", 0
+        return "", 0, False
       cp = messaging.log_from_bytes(cp_bytes, car.CarParams)
-      self._car = (cp.brand, cp.flags)
+      self._car = (cp.brand, cp.flags, cp.openpilotLongitudinalControl)
     return self._car
 
   def _param_bool(self, key: str) -> bool:
@@ -142,13 +150,45 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
     except (UnknownKeyName, TypeError, ValueError):
       return 0
 
+  def _param_float(self, key: str) -> float | None:
+    try:
+      return float(self.params.get(key, return_default=True))
+    except (UnknownKeyName, TypeError, ValueError):
+      return None
+
+  def _picked_model(self, key: str) -> str | None:
+    """the driving model picked in the settings; None for the default, which is all the stock model runner can run"""
+    if self._param_int("ModelRunnerTypeCache") == STOCK_RUNNER:
+      return None
+    try:
+      bundle = self.params.get(key)
+    except UnknownKeyName:
+      return None
+    return (bundle.get("displayName") or None) if isinstance(bundle, dict) else None
+
+  def _model_names(self) -> tuple[str, str | None]:
+    """(the comma's own model, the big model); modelV2.big says which of them is driving"""
+    small = self._picked_model("ModelManager_ActiveBundle") or f"{DEFAULT_MODEL} (Default)"
+    big = self._picked_model("ModelManager_ActiveBundleChestnut")
+    if big is None and not link_on():  # with nothing picked, Jetlink chooses the model itself and does not say which
+      big = f"{DEFAULT_BIG_MODEL} (Default)"
+    return small, big
+
   def _opview_params(self) -> dict[str, Any]:
-    brand, flags = self._car_brand_flags()
+    small_model, big_model = self._model_names()
+    brand, flags, openpilot_long = self._car_info()
+    # friction and lateral acceleration factor set by hand; the 3X's developer figures show these instead of the learned ones
+    torque_override = all(self._param_bool(k) for k in ("EnforceTorqueControl", "CustomTorqueParams", "TorqueParamsOverrideEnabled"))
     return {
       "CarBrand": brand,
       "CarFlags": flags,
+      "ModelName": small_model,
+      "BigModelName": big_model,
+      # the comma's screen shows the wide camera at low speed when openpilot controls the speed; opview follows it
+      "OpenpilotLongitudinalControl": openpilot_long,
       "IsMetric": self._param_bool("IsMetric"),
       "SpeedLimitMode": self._param_int("SpeedLimitMode"),
+      "SpeedLimitAssistPaused": self._param_bool("SpeedLimitAssistPaused"),
       "RoadNameToggle": self._param_bool("RoadNameToggle"),
       "RivianForceTorqueSteer": self._param_bool("RivianForceTorqueSteer"),
       "TrueVEgoUI": self._param_bool("TrueVEgoUI"),
@@ -157,6 +197,20 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       "ShowTurnSignals": self._param_bool("ShowTurnSignals"),
       "BlindSpot": self._param_bool("BlindSpot"),
       "LaneCenteringEnabled": self._param_bool("LaneCenteringEnabled"),
+      "StandstillTimer": self._param_bool("StandstillTimer"),
+      # what the 3X's screen is set to draw
+      "HideVEgoUI": self._param_bool("HideVEgoUI"),
+      "DevUIInfo": self._param_int("DevUIInfo"),
+      "ChevronInfo": self._param_int("ChevronInfo"),
+      "RocketFuel": self._param_bool("RocketFuel"),
+      "RainbowMode": self._param_bool("RainbowMode"),
+      "GpsBadgeEnabled": self._param_bool("GpsBadgeEnabled"),
+      "GpsBadgeSpeedAccMax": self._param_int("GpsBadgeSpeedAccMax"),
+      "GpsBadgeMatchTol": self._param_int("GpsBadgeMatchTol"),
+      "GpsBadgeDebounce": self._param_int("GpsBadgeDebounce"),
+      "GpsBadgeGpsHold": self._param_int("GpsBadgeGpsHold"),
+      "TorqueOverrideFriction": self._param_float("TorqueParamsOverrideFriction") if torque_override else None,
+      "TorqueOverrideLatAccelFactor": self._param_float("TorqueParamsOverrideLatAccelFactor") if torque_override else None,
     }
 
   def update(self):
@@ -167,12 +221,13 @@ class OpviewOutgoingMessageProxy(CerealOutgoingMessageProxy):
       if not updated:
         continue
       # each service at its own rate, cut down to the fields the app reads (opview_slim.py)
-      gap = opview_slim.min_gap_s(service)
+      extra = service in self._extras
+      gap = opview_slim.min_gap_s(service, extra)
       if gap is not None:
-        if now - self._last_sent.get(service, 0.) < gap:
+        if now - self._last_sent.get(service, 0.) < gap and not opview_slim.urgent(service, self.sm[service]):
           continue
         self._last_sent[service] = now
-      msg_dict = opview_model(self.sm[service]) if service == "modelV2" else opview_slim.slim(service, self.sm[service])
+      msg_dict = opview_model(self.sm[service]) if service == "modelV2" else opview_slim.slim(service, self.sm[service], extra)
       mono_time, valid = self.sm.logMonoTime[service], self.sm.valid[service]
       outgoing_msg = {"type": service, "logMonoTime": mono_time, "valid": valid, "data": msg_dict}
       self._send(json.dumps(outgoing_msg).encode())

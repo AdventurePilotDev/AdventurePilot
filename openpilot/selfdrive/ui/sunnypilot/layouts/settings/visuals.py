@@ -46,7 +46,8 @@ class VisualsLayout(Widget):
       ),
       "TorqueBar": (
         lambda: tr("Steering Arc"),
-        tr("Display steering arc on the driving screen when lateral control is enabled."),
+        tr("Display steering arc on the driving screen when lateral control is enabled.") + " " +
+        tr("With Lane Centering on, tap the bottom center of the driving screen to swap it with the lane centering display."),
         None,
       ),
       "RainbowMode": (

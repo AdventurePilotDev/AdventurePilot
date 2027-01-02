@@ -57,7 +57,7 @@ CORRECTING = "correcting"
 # the bar spans it, and the height sets where the bar sits.
 PILL_W = 630
 PILL_H = 144
-PILL_TOP = 340
+PILL_BOTTOM_GAP = 16  # to the bottom of the space it is given
 PAD = 36
 VALUE_SIZE = 63
 UNIT_SIZE = 36
@@ -248,7 +248,7 @@ class LaneCenteringIndicator:
 
   def _render_pill(self, rect: rl.Rectangle) -> None:
     x = rect.x + (rect.width - PILL_W) / 2.0
-    y = rect.y + PILL_TOP
+    y = rect.y + rect.height - PILL_BOTTOM_GAP - PILL_H
 
     text_y = y + 18
     left = x + PAD

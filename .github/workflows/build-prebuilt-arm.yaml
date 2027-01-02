@@ -10,8 +10,8 @@ name: Build Prebuilt (ARM)
 # Public pipeline (2026-11-28): push upcoming/<target> -> this builds upcoming/<target>-pre -> the
 # 3X bench (bench-only runner) runs all three harness lanes and posts bench/* statuses on the
 # source commit -> PR upcoming/<target> -> <target>, merged after the checks and a manual drive.
-# *-src pushes publish <tier> (dev-src -> dev, dev-a-src -> dev-a, stg-src -> stg, ...); since 2026-11-29
-# dev and dev-a are prebuilts like the other tiers. Ported from rawsignal/openpilot ci-arm,
+# *-src pushes publish <tier> (dev-src -> dev, stg-src -> stg, rel-src -> rel); since 2026-11-29
+# dev is a prebuilt like the other tiers. Ported from rawsignal/openpilot ci-arm,
 # where it builds main -> main-pre; the old self-hosted 3X (tici) runner is retired.
 #
 # The build runs inside a container imported from the AGNOS system image pinned by the BUILT
@@ -492,7 +492,7 @@ jobs:
           # tiers keep the release number in version.h. Shown on the device (Settings > Software), in swaglog
           # and in the route's initData.
           case "${SOURCE_BRANCH}" in
-            rel-src|rel-a-src) V=$(sed -n 's/^#define SUNNYPILOT_VERSION "\(.*\)"$/\1/p' openpilot/sunnypilot/common/version.h) ;;
+            rel-src) V=$(sed -n 's/^#define SUNNYPILOT_VERSION "\(.*\)"$/\1/p' openpilot/sunnypilot/common/version.h) ;;
             *) V="$(date -u '+%Y.%m.%d')-${{ github.run_number }}" ;;
           esac
           [ -n "$V" ] || { echo "::error::could not determine the build version"; exit 1; }
